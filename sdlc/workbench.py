@@ -341,21 +341,31 @@ class Workbench:
                 raise ValueError("No approved artifacts to publish")
             mock_kind = "mock_jira" if target == "jira" else "mock_testrail"
             connector = get_connector(mock_kind if mode == "mock" else target, self.coordinator(project).s)
+            destination = f"mock:{target}"
+            if mode == "real":
+                # Use the same destination snapshot as the outgoing request, never credentials.
+                scope = connector.project if target == "jira" else connector.section
+                destination = json.dumps([connector.base, scope])
+            ledger = list(state["publications"])
+            for path in self.path(project).glob("artifacts/*.json"):
+                if path != self.state_path(project, run_id):
+                    ledger.extend(self.read(path)["publications"])
             results = []
             for artifact in selected:
-                key = self._publication_key(target, mode, kind, artifact)
-                ledger = list(state["publications"])
-                for path in self.path(project).glob("artifacts/*.json"):
-                    if path != self.state_path(project, run_id):
-                        ledger.extend(self.read(path)["publications"])
-                old = next((p for p in reversed(ledger) if p["key"] == key), None)
-                if old and old["status"] != "failed":
+                key = self._publication_key(target, mode, kind, artifact, destination)
+                if mode == "real":
+                    legacy = self._publication_key(target, mode, kind, artifact, f"real:{target}")
+                    if any(p["key"] == legacy and p["status"] in {"pending", "uncertain"} for p in ledger):
+                        raise ValueError("Reconcile the earlier publication with unknown destination first")
+                old = next((p for p in reversed(ledger) if p["key"] == key and p["status"] != "failed"), None)
+                if old:
                     if old["status"] != "published":
                         raise ValueError("Uncertain publication requires reconciliation; automatic retry is blocked")
                     results.append(old)
                     continue
                 record = dict(key=key, artifact_id=artifact.id, target=target, mode=mode, status="pending", time=time.time())
                 state["publications"].append(record)
+                ledger.append(record)
                 self.save(project, state)  # intent is durable BEFORE the remote call
                 try:
                     subset = run.model_copy(update={kind: [artifact]})
@@ -393,17 +403,17 @@ class Workbench:
         return selected
 
     @staticmethod
-    def _publication_key(target, mode, kind, artifact):
+    def _publication_key(target, mode, kind, artifact, destination):
         fingerprint = hashlib.sha256(json.dumps(artifact.model_dump(), sort_keys=True).encode()).hexdigest()
-        destination = "mock:" + target if mode == "mock" else "real:" + target
         suffix = hashlib.sha256(destination.encode()).hexdigest()[:12]
         return f"{mode}:{target}:{kind}:{artifact.id}:{fingerprint}:{suffix}"
 
     def reconcile(self, project, run_id, key, external_id, actor, confirmed_absent=False):
         with self.project_lock(project):
             state = self.state(project, run_id)
-            record = next((p for p in state["publications"] if p["key"] == key), None)
-            if record is None or record["status"] == "published":
+            record = next((p for p in reversed(state["publications"])
+                           if p["key"] == key and p["status"] in {"pending", "uncertain"}), None)
+            if record is None:
                 raise ValueError("No pending/uncertain publication")
             if not external_id and not confirmed_absent:
                 raise ValueError("Provide the verified external id or explicitly confirm remote absence")

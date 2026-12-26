@@ -819,15 +819,23 @@ No live instance is created or contacted by the offline tests; HTTP contracts us
 Mock mode uses the same approval/business workflow and writes per-artifact JSON records with stable
 simulated ids. Project publishing writes Jira-shaped records under `exports/jira/` and TestRail-shaped
 records under `exports/testrail/`. Publish history records destination, content fingerprint, external id and status.
-Repeated identical approved content is deduplicated across runs within a project. Changing the
-configured remote destination changes the publication identity. Publishing is deliberately per item
-so successful earlier items survive a later batch failure.
+The workbench deduplicates identical approved content across runs within a project for each
+destination. Jira uses the base URL and project key. TestRail uses the base URL and section ID.
+Switching back to an earlier destination reuses its matching publication. Credentials are excluded
+from publication keys. Each successful item stays recorded even if the next item fails.
+
+Before republishing older real exports, check the remote system. Legacy records lack destination
+information, so a previously published item can be created again. Pending or uncertain legacy
+records block publishing until reconciled. Existing mock publication keys remain valid.
 
 Intent is saved before each remote call. Timeouts, errors, crashes or lost local acknowledgments can
 leave `pending`/`uncertain` records. Such records block automatic retries: inspect the remote system,
 then reconcile with its actual id, or explicitly confirm absence to permit another attempt. This
 prevents blind duplicate creation but does **not** claim distributed exactly-once delivery. Changed
 artifact content can create a new external artifact; existing remote records are not silently updated.
+
+Git ignores generated files under `data/` except `data/.gitkeep`. Back up local project
+files separately if you need to retain them across checkouts.
 
 ### Prompts, state, retries and evaluation
 

@@ -15,13 +15,23 @@ Implemented sequentially on top of the existing ingestion/RAG pipeline:
 - [x] Offline end-to-end project workflow and mocked Jira/TestRail REST contract tests.
 - [x] README, environment configuration and offline agent evaluation command.
 
-Validation is recorded in the final task response. RAG results remain in evaluation/results.json;
+## Latest local verification (2026-12-26)
+
+- All 250 pytest tests passed in 40.66 seconds, including destination changes for Jira
+  and TestRail, switching back, and reconciliation of uncertain legacy publications.
+- Python compilation, TypeScript checks, Vite production build and Git whitespace checks passed.
+- Verified that Git tracks only `data/.gitkeep` under `data/` and all 30 previously tracked
+  runtime files remain on disk.
+- REST tests used mocked responses. Live publishing and browser checks were not run in this pass.
+
+RAG results remain in evaluation/results.json;
 agent results are generated with cli.py evaluate-agents. Native OCR, real model weights, live external
 instances and browser automation are separate unverified integration surfaces. No cloud deployment,
 PostgreSQL, pgvector, Redis, Celery or external vector database was added.
 
--Final verification: 239 pytest tests passed; Python compilation, TypeScript checking,
-Vite production build and git diff whitespace checks passed. Browser verification passed for
+## Earlier manual checks
+
+Browser verification passed for
 project creation, Markdown ingestion, generation, approval and separate mock Jira/TestRail
 publishing through the React workbench. API verification also passed ingestion, generation,
 approval and separate mock publishing for one offline project. Offline agent evaluation

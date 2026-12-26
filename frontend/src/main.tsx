@@ -715,9 +715,12 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                   Save settings
                 </button>
                 <p>
-                  LLM, embeddings, OCR and API credentials are configured on the
-                  backend through .env. This local teaching application has no
-                  authentication; reviewer names are audit labels.
+                  Signed in as <strong>{username}</strong>. Everyone in this
+                  classroom shares the workspace. Reviewer names are audit labels.
+                </p>
+                <p>
+                  Set the LLM provider and credentials in .env. Configure models,
+                  embeddings, OCR and integration destinations in sdlc/config.py.
                 </p>
               </section>
             )}

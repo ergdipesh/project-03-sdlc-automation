@@ -112,6 +112,9 @@ def test_publication_uncertainty_blocks_retry_until_reconciled(bench, monkeypatc
     approve_all(bench, state)
     calls = []
     class Connector:
+        base = "https://example.invalid"
+        project = "PROJ"
+
         def push_stories(self, run):
             calls.append(True)
             raise TimeoutError('May have created remote issue')
@@ -183,6 +186,72 @@ def test_real_testrail_rest_contract_with_mocked_transport(bench, monkeypatch):
         return type('Response', (), {'raise_for_status':lambda self:None, 'json':lambda self:{'id':123}})()
     monkeypatch.setattr('requests.post',post)
     assert value.publish(project,state['run']['run_id'],'testrail','real')[0]['external_id'] == 'C123'
+
+
+@pytest.mark.parametrize("target,scope", [("jira", "JIRA_PROJECT_KEY"), ("testrail", "TESTRAIL_SECTION_ID")])
+def test_publication_identity_tracks_remote_destination(bench, monkeypatch, target, scope):
+    value, project = bench
+    state = generate(bench, 1)
+    approve_all(bench, state)
+    base = target.upper() + "_BASE_URL"
+    for name in ("JIRA_EMAIL", "JIRA_API_TOKEN", "TESTRAIL_USER", "TESTRAIL_API_KEY"):
+        monkeypatch.setenv(name, "fixture")
+    monkeypatch.setenv(base, "https://one.invalid/")
+    monkeypatch.setenv(scope, "1")
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(url)
+        return type("Response", (), {"raise_for_status": lambda self: None,
+                                     "json": lambda self: {"id": len(calls), "key": str(len(calls))}})()
+
+    monkeypatch.setattr("requests.post", post)
+
+    def publish():
+        return value.publish(project, state["run"]["run_id"], target, "real")
+
+    first = publish()
+    count = len(calls)
+    assert count > 0
+    monkeypatch.setenv(base, "https://one.invalid")
+    assert publish() == first and len(calls) == count
+    monkeypatch.setenv(scope, "2")
+    second = publish()
+    assert second != first and len(calls) == 2 * count
+    monkeypatch.setenv(base, "https://two.invalid")
+    assert publish() != second and len(calls) == 3 * count
+    monkeypatch.setenv(base, "https://one.invalid")
+    monkeypatch.setenv(scope, "1")
+    assert publish() == first and len(calls) == 3 * count
+
+
+def test_legacy_uncertain_publication_blocks_until_confirmed_absent(bench, monkeypatch):
+    import hashlib
+
+    value, project = bench
+    state = generate(bench, 1)
+    approve_all(bench, state)
+    run = state["run"]["run_id"]
+    for name in ("JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"):
+        monkeypatch.setenv(name, "fixture")
+    monkeypatch.setenv("JIRA_BASE_URL", "https://one.invalid")
+
+    def timeout(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr("requests.post", timeout)
+    with pytest.raises(ValueError, match="uncertain"):
+        value.publish(project, run, "jira", "real")
+    saved = value.state(project, run)
+    item = saved["publications"][0]
+    legacy = item["key"].rsplit(":", 1)[0] + ":" + hashlib.sha256(b"real:jira").hexdigest()[:12]
+    item["key"] = legacy
+    value.save(project, saved)
+    with pytest.raises(ValueError, match="unknown destination"):
+        value.publish(project, run, "jira", "real")
+    value.reconcile(project, run, legacy, None, "Teacher", confirmed_absent=True)
+    with pytest.raises(ValueError, match="outcome uncertain"):
+        value.publish(project, run, "jira", "real")
 
 
 def test_project_api_workflow(client):
