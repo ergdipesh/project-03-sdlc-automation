@@ -330,7 +330,7 @@ def test_partial_connector_configuration_errors_are_explicit(coord, monkeypatch,
         monkeypatch.delenv(name, raising=False)
     for key, value in config.items():
         monkeypatch.setenv(key, value)
-    with pytest.raises(ValueError, match="configuration missing"):
+    with pytest.raises(ValueError, match="Missing .* integration configuration"):
         get_connector(kind, coord.s)
 
 

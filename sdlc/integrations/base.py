@@ -1,11 +1,21 @@
 import csv
 import hashlib
 import io
-import json
 from abc import ABC, abstractmethod
 from pathlib import Path
 
 from ..models import RunResult
+
+
+def _mock_key(prefix: str, artifact, digest_length: int = 16) -> str:
+    digest = hashlib.sha256(artifact.model_dump_json().encode()).hexdigest()
+    return prefix + digest[:digest_length].upper()
+
+
+def _write_mock_record(out_dir: Path, key: str, payload: dict) -> None:
+    from ..persistence import write_json
+
+    write_json(out_dir / (key + ".json"), payload)
 
 
 class Connector(ABC):
@@ -27,14 +37,15 @@ class MockConnector(Connector):
         self.out.mkdir(parents=True, exist_ok=True)
 
     def _push(self, run, kind):
-        from ..persistence import write_json
         items = getattr(run, kind)
         output = []
         for artifact in items:
-            digest = hashlib.sha256(artifact.model_dump_json().encode()).hexdigest()
-            key = "MOCK-" + digest[:16].upper()
-            write_json(self.out / (key + ".json"), {"key": key, "run_id": run.run_id, "kind": kind,
-                                                      "artifact": artifact.model_dump()})
+            key = _mock_key("MOCK-", artifact)
+            _write_mock_record(
+                self.out,
+                key,
+                {"key": key, "run_id": run.run_id, "kind": kind, "artifact": artifact.model_dump()},
+            )
             output.append({"id": artifact.id, "key": key})
         return output
 
@@ -54,8 +65,6 @@ class MockJiraConnector(Connector):
         self.out.mkdir(parents=True, exist_ok=True)
 
     def push_stories(self, run):
-        from ..persistence import write_json
-
         output = []
         for story in run.stories:
             record = {
@@ -72,14 +81,13 @@ class MockJiraConnector(Connector):
                 "criterion_ids": story.criterion_ids,
                 "sources": story.sources,
             }
-            digest = hashlib.sha256(story.model_dump_json().encode()).hexdigest()
-            key = "MOCK-JIRA-" + digest[:12].upper()
-            write_json(self.out / (key + ".json"), {"key": key, "kind": "stories", "artifact": record})
+            key = _mock_key("MOCK-JIRA-", story, 12)
+            _write_mock_record(self.out, key, {"key": key, "kind": "stories", "artifact": record})
             output.append({"id": story.id, "key": key})
         return output
 
     def push_test_cases(self, run):
-        raise NotImplementedError("Mock Jira publishes stories only.")
+        raise NotImplementedError("Mock Jira publishes stories only; use Mock TestRail for test cases.")
 
 
 class MockTestRailConnector(Connector):
@@ -91,11 +99,9 @@ class MockTestRailConnector(Connector):
         self.out.mkdir(parents=True, exist_ok=True)
 
     def push_stories(self, run):
-        raise NotImplementedError("Mock TestRail publishes test cases only.")
+        raise NotImplementedError("Mock TestRail publishes test cases only; use Mock Jira for stories.")
 
     def push_test_cases(self, run):
-        from ..persistence import write_json
-
         output = []
         for case in run.test_cases:
             record = {
@@ -110,9 +116,8 @@ class MockTestRailConnector(Connector):
                 "requirement_ids": case.requirement_ids,
                 "criterion_ids": case.criterion_ids,
             }
-            digest = hashlib.sha256(case.model_dump_json().encode()).hexdigest()
-            key = "MOCK-TR-" + digest[:12].upper()
-            write_json(self.out / (key + ".json"), {"key": key, "kind": "test_cases", "artifact": record})
+            key = _mock_key("MOCK-TR-", case, 12)
+            _write_mock_record(self.out, key, {"key": key, "kind": "test_cases", "artifact": record})
             output.append({"id": case.id, "key": key})
         return output
 

@@ -20,10 +20,15 @@ def get_connector(kind: str, s: Settings) -> Connector:
         "testrail": ("TESTRAIL_BASE_URL", "TESTRAIL_USER", "TESTRAIL_API_KEY"),
     }
     if kind not in required:
-        raise ValueError(f"Unsupported integration: {kind!r}. Choose mock, jira or testrail.")
+        raise ValueError(
+            f"Unsupported integration {kind!r}. "
+            "Choose one of: mock, jira, testrail."
+        )
     missing = [name for name in required[kind] if not os.getenv(name, "").strip()]
     if missing:
-        raise IntegrationConfigError(f"{kind} configuration missing: {', '.join(missing)}")
+        raise IntegrationConfigError(
+            f"Missing {kind} integration configuration: {', '.join(missing)}"
+        )
     if kind == "jira":
         from .jira import JiraConnector
         return JiraConnector()

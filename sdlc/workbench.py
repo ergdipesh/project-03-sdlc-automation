@@ -343,7 +343,7 @@ class Workbench:
             connector = get_connector(mock_kind if mode == "mock" else target, self.coordinator(project).s)
             results = []
             for artifact in selected:
-                key = self._publication_key(state, target, mode, kind, artifact)
+                key = self._publication_key(target, mode, kind, artifact)
                 ledger = list(state["publications"])
                 for path in self.path(project).glob("artifacts/*.json"):
                     if path != self.state_path(project, run_id):
@@ -362,6 +362,10 @@ class Workbench:
                     response = connector.push_stories(subset) if kind == "stories" else connector.push_test_cases(subset)
                     record.update(status="published", external_id=response[0]["key"])
                 except Exception as error:
+                    if mode == "mock":
+                        record.update(status="failed", error=type(error).__name__)
+                        self.save(project, state)
+                        raise ValueError("Local mock publication failed; inspect the local export directory") from error
                     record.update(status="uncertain", error=type(error).__name__)
                     self.save(project, state)
                     raise ValueError("Publication outcome uncertain; inspect remote system and reconcile") from error
@@ -389,7 +393,7 @@ class Workbench:
         return selected
 
     @staticmethod
-    def _publication_key(state, target, mode, kind, artifact):
+    def _publication_key(target, mode, kind, artifact):
         fingerprint = hashlib.sha256(json.dumps(artifact.model_dump(), sort_keys=True).encode()).hexdigest()
         destination = "mock:" + target if mode == "mock" else "real:" + target
         suffix = hashlib.sha256(destination.encode()).hexdigest()[:12]

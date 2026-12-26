@@ -53,9 +53,9 @@ Open:
    ```
 3. Review requirements, stories and test cases.
 4. Approve upstream requirements, then approved stories, then approved test cases.
-5. Publish from **Integrations** in mock mode. Mock Jira writes story-shaped records to
-   `data/exports/jira/`; mock TestRail writes case-shaped records to
-   `data/exports/testrail/`.
+5. Publish from **Integrations** in mock mode. Project-scoped mock Jira writes story-shaped records to
+   `data/projects/<project-id>/workspace/exports/jira/`; mock TestRail writes case-shaped records to
+   `data/projects/<project-id>/workspace/exports/testrail/`.
 
 Source changes invalidate downstream approval and prevent publishing until a new reviewed
 run is generated. Editing a snapshot increments its revision and clears stale approvals.
@@ -72,8 +72,8 @@ Docker exposes the API on port 8000 and the Streamlit UI on port 8501.
 
 | Target | Mock behavior | Real behavior |
 | --- | --- | --- |
-| Jira | Writes local JSON under `data/exports/jira/` | REST `POST /rest/api/3/issue` creates Jira Story issues |
-| TestRail | Writes local JSON under `data/exports/testrail/` | REST `POST /index.php?/api/v2/add_case/{section}` creates cases |
+| Jira | Writes project-scoped local JSON under `data/projects/<project-id>/workspace/exports/jira/` | REST `POST /rest/api/3/issue` creates Jira Story issues |
+| TestRail | Writes project-scoped local JSON under `data/projects/<project-id>/workspace/exports/testrail/` | REST `POST /index.php?/api/v2/add_case/{section}` creates cases |
 | Generic `mock` | Legacy combined JSON export; retained for API compatibility | Not applicable |
 
 Mock publishing only demonstrates payloads and local audit persistence. It does not test
@@ -176,7 +176,7 @@ For SBERT retrieval, install `sentence-transformers` into the same environment a
 
 ## Status / honest notes
 - The offline regression suite uses **MockLLM** and scripted responses. It checks the pipeline and failure handling, not real-model output quality.
-- Jira/TestRail connectors follow the public REST APIs but were **not run against live instances**; try a sandbox project first. The explicit `mock` target writes to `data/exports/`. Unsupported integrations and missing configuration raise errors; they never silently switch to mock.
+- Jira/TestRail connectors follow the public REST APIs but were **not run against live instances**; try a sandbox project first. The explicit `mock` target is API-compatible and writes generic legacy records to `data/exports/`; project publishing uses separate `mock_jira` and `mock_testrail` stores under `data/exports/jira/` and `data/exports/testrail/`. Unsupported integrations and missing real configuration raise explicit errors; they never silently switch providers.
 - Default embeddings are hashed n-grams (lexical), fine for demos; use sbert for true semantic search.
 - No auth on the API yet; add it before exposing it beyond localhost.
 
@@ -780,7 +780,8 @@ The project must support the Story issue type and the configured TestRail sectio
 No live instance is created or contacted by the offline tests; HTTP contracts use mocked transport.
 
 Mock mode uses the same approval/business workflow and writes per-artifact JSON records with stable
-simulated ids. Publish history records destination, content fingerprint, external id and status.
+simulated ids. Project publishing writes Jira-shaped records under `exports/jira/` and TestRail-shaped
+records under `exports/testrail/`. Publish history records destination, content fingerprint, external id and status.
 Repeated identical approved content is deduplicated across runs within a project. Changing the
 configured remote destination changes the publication identity. Publishing is deliberately per item
 so successful earlier items survive a later batch failure.
@@ -825,6 +826,7 @@ This is an industry-inspired local classroom project, not an authenticated multi
 It has no identity provider, distributed job queue, cross-process file locking or cloud services.
 Approval invalidation is intentionally conservative. Semantic review is model-assisted and mock mode
 never claims semantic verification. Native OCR/downloaded optional models and live Jira/TestRail still
-need environment-specific smoke tests. React is type-checked and production-built; browser interaction
-is not covered by the Python tests. The earlier parsing, corpus-scale and version-retention limitations
+need environment-specific smoke tests. React is type-checked and production-built; the verified browser
+pass covered project creation, ingestion, generation, approval and mock publishing, while live browser
+automation is not part of the pytest suite. The earlier parsing, corpus-scale and version-retention limitations
 continue to apply. See `IMPLEMENTATION_PROGRESS.md` for the delivered scope and validation commands.
