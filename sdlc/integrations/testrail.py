@@ -4,6 +4,7 @@ import os
 import requests
 
 from .base import Connector
+from ..config import integration_setting
 
 
 class TestRailConnector(Connector):
@@ -11,9 +12,9 @@ class TestRailConnector(Connector):
     name = "testrail"
 
     def __init__(self):
-        self.base = os.environ["TESTRAIL_BASE_URL"].rstrip("/")
+        self.base = integration_setting("TESTRAIL_BASE_URL").rstrip("/")
         self.auth = (os.environ["TESTRAIL_USER"], os.environ["TESTRAIL_API_KEY"])
-        self.section = os.environ.get("TESTRAIL_SECTION_ID", "1")
+        self.section = integration_setting("TESTRAIL_SECTION_ID")
 
     def push_stories(self, run):
         raise NotImplementedError("Stories live in Jira; use JiraConnector.")

@@ -16,9 +16,15 @@ def test_public_and_protected_routes(anonymous):
             assert anonymous.request(method, path).status_code == 401, path
 
 
-def test_demo_store_and_invalid_login(anonymous, tmp_path):
+def test_login_never_creates_accounts(anonymous, tmp_path):
+    result = anonymous.post("/auth/login", json={"username": "demo", "password": "classroom"})
+    assert result.status_code == 401
+    assert not (tmp_path / "users.json").exists()
+
+
+def test_password_store_and_invalid_login(client, tmp_path):
     for name, password in [("teacher", "wrong"), ("unknown", "lesson-secret")]:
-        result = anonymous.post("/auth/login", json={"username": name, "password": password})
+        result = client.post("/auth/login", json={"username": name, "password": password})
         assert result.status_code == 401
         assert result.json()["detail"] == "Invalid username or password"
     raw = (tmp_path / "users.json").read_text()
@@ -33,12 +39,12 @@ def test_signup_and_login(anonymous, tmp_path):
     headers = {"Authorization": "Bearer " + result.json()["access_token"]}
     assert anonymous.get("/auth/me", headers=headers).json()["username"] == "student"
     assert anonymous.post("/auth/logout", headers=headers).is_success
-    for name in ["Student", "teacher"]:
+    for name in ["Student", "student"]:
         assert anonymous.post("/auth/signup", json={"username": name, "password": "overwritten"}).status_code == 409
     assert anonymous.post("/auth/login", json=data).is_success
     raw = (tmp_path / "users.json").read_text()
     assert "lesson-two" not in raw
-    assert set(json.loads(raw)) == {"teacher", "student"}
+    assert set(json.loads(raw)) == {"student"}
 
 
 def test_invalid_signup(anonymous):

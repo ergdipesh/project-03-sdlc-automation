@@ -4,6 +4,7 @@ import os
 import requests
 
 from .base import Connector
+from ..config import integration_setting
 
 
 def _adf(text: str) -> dict:
@@ -14,9 +15,9 @@ class JiraConnector(Connector):
     name = "jira"
 
     def __init__(self):
-        self.base = os.environ["JIRA_BASE_URL"].rstrip("/")
+        self.base = integration_setting("JIRA_BASE_URL").rstrip("/")
         self.auth = (os.environ["JIRA_EMAIL"], os.environ["JIRA_API_TOKEN"])
-        self.project = os.environ["JIRA_PROJECT_KEY"]
+        self.project = integration_setting("JIRA_PROJECT_KEY")
 
     def push_stories(self, run):
         out = []

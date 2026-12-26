@@ -1,6 +1,4 @@
-import os
-
-from ..config import Settings
+from ..config import Settings, integration_setting
 from .base import Connector, MockConnector, MockJiraConnector, MockTestRailConnector
 
 
@@ -24,7 +22,7 @@ def get_connector(kind: str, s: Settings) -> Connector:
             f"Unsupported integration {kind!r}. "
             "Choose one of: mock, jira, testrail."
         )
-    missing = [name for name in required[kind] if not os.getenv(name, "").strip()]
+    missing = [name for name in required[kind] if not integration_setting(name).strip()]
     if missing:
         raise IntegrationConfigError(
             f"Missing {kind} integration configuration: {', '.join(missing)}"

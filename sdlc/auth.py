@@ -2,16 +2,16 @@
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import threading
 import time
-from pathlib import Path
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, SecretStr
+
+from .config import data_directory
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 bearer = HTTPBearer(auto_error=False)
@@ -38,22 +38,14 @@ def _record(password: str):
 
 
 def _users(new_username=None, new_record=None):
-    path = Path(os.getenv("DATA_DIR", "./data")) / "users.json"
+    path = data_directory() / "users.json"
     with _lock:
-        if not path.exists():
-            username = os.getenv("DEMO_USERNAME", "demo")
-            password = os.getenv("DEMO_PASSWORD", "classroom")
-            if not username.strip() or not password:
-                raise HTTPException(503, "Configure demo credentials first")
-            users = {username: _record(password)}
-            path.parent.mkdir(parents=True, exist_ok=True)
-        else:
-            users = json.loads(path.read_text(encoding="utf-8"))
+        users = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if new_username is not None:
             if any(name.casefold() == new_username.casefold() for name in users):
                 raise HTTPException(409, "Username already taken")
             users[new_username] = new_record
-        if new_username is not None or not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
             temporary = path.with_suffix(".json.tmp")
             temporary.write_text(json.dumps(users, indent=2), encoding="utf-8")
             temporary.replace(path)
@@ -83,7 +75,7 @@ def login(data: Login, response: Response):
     users = _users()
     record = users.get(data.username)
     # Perform the same expensive check for unknown usernames.
-    candidate = record or next(iter(users.values()))
+    candidate = record or {"salt": "00" * 16, "iterations": _iterations, "pbkdf2_sha256": "00" * 32}
     digest = _derive(data.password.get_secret_value(), candidate["salt"], candidate["iterations"])
     if not hmac.compare_digest(digest, candidate["pbkdf2_sha256"]) or not record:
         raise unauthorized("Invalid username or password")
@@ -104,9 +96,7 @@ def signup(data: Login, response: Response):
 
 def _session(username: str, response: Response):
     now = int(time.time())
-    expiry = now + 60 * int(os.getenv("JWT_MINUTES", "60"))
-    if expiry <= now:
-        raise HTTPException(503, "JWT_MINUTES must be positive")
+    expiry = now + 3600
     claims = {"sub": username, "iat": now, "exp": expiry, "jti": secrets.token_hex(16)}
     response.headers["Cache-Control"] = "no-store"
     return {"access_token": jwt.encode(claims, _key, algorithm="HS256"), "token_type": "bearer",

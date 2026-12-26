@@ -1,10 +1,9 @@
 """LLM abstraction: Anthropic, OpenAI, and an offline MockLLM (heuristic) so the whole pipeline runs without keys."""
 import json
-import os
 import re
 from abc import ABC, abstractmethod
 
-from .config import Settings
+from .config import LLM_TIMEOUT_SECONDS, Settings
 
 
 class LLM(ABC):
@@ -16,7 +15,7 @@ class AnthropicLLM(LLM):
     def __init__(self, model: str):
         import anthropic
 
-        self.client, self.model = anthropic.Anthropic(timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")), max_retries=0), model
+        self.client, self.model = anthropic.Anthropic(timeout=LLM_TIMEOUT_SECONDS, max_retries=0), model
 
     def complete(self, system, prompt, max_tokens=4000):
         r = self.client.messages.create(model=self.model, max_tokens=max_tokens, system=system,
@@ -28,7 +27,7 @@ class OpenAILLM(LLM):
     def __init__(self, model: str):
         from openai import OpenAI
 
-        self.client, self.model = OpenAI(timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")), max_retries=0), model
+        self.client, self.model = OpenAI(timeout=LLM_TIMEOUT_SECONDS, max_retries=0), model
 
     def complete(self, system, prompt, max_tokens=4000):
         r = self.client.chat.completions.create(

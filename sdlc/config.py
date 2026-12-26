@@ -22,6 +22,24 @@ def _env_bool(name, default):
 
 _load_dotenv()
 
+# Local defaults. Deployment environments can still override these values.
+def data_directory() -> Path:
+    return Path(os.getenv("DATA_DIR", "./data"))
+
+
+LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+
+_integration_defaults = {
+    "JIRA_BASE_URL": "",  # e.g. https://your-domain.atlassian.net
+    "JIRA_PROJECT_KEY": "PROJ",
+    "TESTRAIL_BASE_URL": "",  # e.g. https://your-domain.testrail.io
+    "TESTRAIL_SECTION_ID": "1",
+}
+
+
+def integration_setting(name: str) -> str:
+    return os.getenv(name, _integration_defaults.get(name, ""))
+
 
 @dataclass
 class Settings:
@@ -30,7 +48,7 @@ class Settings:
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o"))
     embedding_backend: str = field(default_factory=lambda: os.getenv("EMBEDDING_BACKEND", "hashing"))
     sbert_model: str = field(default_factory=lambda: os.getenv("SBERT_MODEL", "sentence-transformers/all-MiniLM-L6-v2"))
-    data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", "./data")))
+    data_dir: Path = field(default_factory=data_directory)
     chunk_words: int = field(default_factory=lambda: int(os.getenv("CHUNK_WORDS", "160")))
     chunk_overlap: int = field(default_factory=lambda: int(os.getenv("CHUNK_OVERLAP", "30")))
     context_char_budget: int = field(default_factory=lambda: int(os.getenv("CONTEXT_CHAR_BUDGET", "12000")))  # context control: hard cap on retrieved text sent to the LLM
