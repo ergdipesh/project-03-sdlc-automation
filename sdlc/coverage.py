@@ -1,5 +1,6 @@
 """Validated mapping coverage. No semantic verifier or test executor is implied."""
 import re
+from collections import defaultdict
 
 from pydantic import ValidationError
 
@@ -15,15 +16,17 @@ def _terms(text):
     return set(re.findall(r"[a-z0-9]+", text.lower())) - _GENERIC
 
 
-def validated_test_mappings(stories, cases, lexical_check=True):
-    """One shared gate for criterion coverage and requirement-level traceability."""
-    by_id = {}
+def _valid_stories(stories):
     for raw in stories:
         try:
-            story = UserStory.model_validate(raw)
+            yield UserStory.model_validate(raw)
         except (ValidationError, TypeError):
             continue
-        by_id[story.id] = story
+
+
+def validated_test_mappings(stories, cases, lexical_check=True):
+    """One shared gate for criterion coverage and requirement-level traceability."""
+    by_id = {story.id: story for story in _valid_stories(stories)}
     mappings, rejected = [], 0
     for raw in cases:
         try:
@@ -44,11 +47,9 @@ def validated_test_mappings(stories, cases, lexical_check=True):
             rejected += 1
             continue
         evidence = _terms(" ".join(case.steps) + " " + case.expected)
-        accepted = False
-        for i in set(case.covers):
-            if not lexical_check or evidence & _terms(story.acceptance_criteria[i]):
-                mappings.append((case, story, i))
-                accepted = True
+        accepted = [(case, story, i) for i in set(case.covers)
+                    if not lexical_check or evidence & _terms(story.acceptance_criteria[i])]
+        mappings.extend(accepted)
         if not accepted:
             rejected += 1
     return mappings, rejected
@@ -71,11 +72,7 @@ def compute_coverage(stories, cases) -> dict:
 def compute_requirement_coverage(requirements, stories, cases) -> dict:
     by_id = {r.id: r for r in requirements}
     valid_stories = []
-    for raw in stories:
-        try:
-            story = UserStory.model_validate(raw)
-        except (ValidationError, TypeError):
-            continue
+    for story in _valid_stories(stories):
         if not story.requirement_ids or not set(story.requirement_ids).issubset(by_id):
             continue
         allowed_sources = {src.chunk_id for rid in story.requirement_ids for src in by_id[rid].sources}
@@ -86,16 +83,26 @@ def compute_requirement_coverage(requirements, stories, cases) -> dict:
             continue
         valid_stories.append(story)
     mappings, _ = validated_test_mappings(valid_stories, cases)
+    stories_by_requirement = defaultdict(list)
+    criteria_by_requirement = defaultdict(set)
+    tests_by_requirement = defaultdict(set)
+    tested_criteria_by_requirement = defaultdict(set)
+    for story in valid_stories:
+        for requirement_id in story.requirement_ids:
+            stories_by_requirement[requirement_id].append(story.id)
+        for criterion_id, requirement_ids in zip(story.criterion_ids, story.criterion_requirement_ids):
+            for requirement_id in requirement_ids:
+                criteria_by_requirement[requirement_id].add(criterion_id)
+    for case, story, criterion_index in mappings:
+        for requirement_id in story.criterion_requirement_ids[criterion_index]:
+            tests_by_requirement[requirement_id].add(case.id)
+            tested_criteria_by_requirement[requirement_id].add(story.criterion_ids[criterion_index])
     rows = []
     for req in requirements:
-        related = [s for s in valid_stories if req.id in s.requirement_ids]
-        criteria = {s.criterion_ids[i] for s in related for i, ids in enumerate(s.criterion_requirement_ids)
-                    if req.id in ids}
-        tested = [(case.id, s.criterion_ids[i]) for case, s, i in mappings
-                  if req.id in s.criterion_requirement_ids[i]]
-        tested_criteria = {cid for _, cid in tested}
-        rows.append({"requirement_id": req.id, "story_ids": [s.id for s in related],
-                     "criterion_ids": sorted(criteria), "test_case_ids": sorted({tid for tid, _ in tested}),
+        criteria = criteria_by_requirement[req.id]
+        tested_criteria = tested_criteria_by_requirement[req.id]
+        rows.append({"requirement_id": req.id, "story_ids": stories_by_requirement[req.id],
+                     "criterion_ids": sorted(criteria), "test_case_ids": sorted(tests_by_requirement[req.id]),
                      "tested_criterion_ids": sorted(tested_criteria),
                      "all_mapped_criteria_tested": bool(criteria) and tested_criteria == criteria})
     no_stories = [row["requirement_id"] for row in rows if not row["story_ids"]]

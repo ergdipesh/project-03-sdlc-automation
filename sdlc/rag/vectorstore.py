@@ -149,8 +149,8 @@ class VectorStore:
                     meta = entry["chunks"][0]["metadata"]
                     rows.append({"version": entry["version"], "content_hash": meta.get("content_hash"),
                                  "chunks": len(entry["chunks"]), "active": False})
-            if doc in self.docs():
-                current = self.docs()[doc]
+            current = self.docs().get(doc)
+            if current is not None:
                 rows.append({"version": current["version"], "content_hash": current["content_hash"],
                              "chunks": current["chunks"], "active": True})
             return rows

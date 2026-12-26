@@ -12,7 +12,8 @@ from .auth import require_user
 from . import delivery, engineering
 from .integrations.factory import IntegrationConfigError
 from .models import Text, ValidatedModel
-from .validation import GenerateRequest
+from .persistence import write_json
+from .validation import GenerateRequest, RequirementRequest, SearchRequest, metadata_filters, retrieval_options
 from .workbench import Workbench
 
 router = APIRouter(prefix="/projects", tags=["workbench"])
@@ -102,10 +103,10 @@ def settings(project: str):
 @router.put("/{project}/settings")
 def update_settings(project: str, req: SettingsReq):
     def update():
-        from .persistence import write_json
-        with service().project_lock(project):
-            path = service().path(project) / "project.json"
-            data = service().read(path)
+        bench = service()
+        with bench.project_lock(project):
+            path = bench.path(project) / "project.json"
+            data = bench.read(path)
             data["settings"] = req.model_dump()
             write_json(path, data)
             return data
@@ -198,8 +199,9 @@ def regenerate(project: str, run: str, req: RegenerateReq):
 @router.post("/{project}/runs/{run}/publish")
 def publish(project: str, run: str, req: PublishReq):
     def perform():
-        config = service().read(service().path(project) / "project.json")
-        return service().publish(project, run, req.target, req.mode or config["settings"]["integration_mode"])
+        bench = service()
+        config = bench.read(bench.path(project) / "project.json")
+        return bench.publish(project, run, req.target, req.mode or config["settings"]["integration_mode"])
     return invoke(perform)
 
 
@@ -231,9 +233,6 @@ def source(project: str, chunk_id: str):
             raise FileNotFoundError("Source not found")
         return {"chunk_id": chunk.id, "text": chunk.text, "metadata": chunk.metadata}
     return invoke(get)
-
-
-from .validation import SearchRequest, RequirementRequest, metadata_filters, retrieval_options
 
 
 @router.post("/{project}/search")

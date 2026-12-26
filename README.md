@@ -228,7 +228,8 @@ RunResult JSON: requirements + findings + stories + criteria + tests + requireme
                                                                          |
                  CSV export / Jira stories / TestRail cases / explicit mock connector
 ```
-SharedState and ShortTermMemory are per run; LongTermMemory recalls feedback and team conventions.
+The coordinator keeps run artifacts in local variables and shares ShortTermMemory across agents in
+the run. LongTermMemory recalls feedback and team conventions.
 
 Key design choices
 - **Traceability:** LLM cites `S1..Sn`; labels are mapped back to chunk ids, hallucinated citations are dropped; stories without a valid source are discarded.

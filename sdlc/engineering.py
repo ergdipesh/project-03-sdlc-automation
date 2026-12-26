@@ -1,11 +1,12 @@
 """Generate and approve development artifacts in a project-local workspace."""
 import ast
 import difflib
+import hashlib
+import json
 import re
 import time
 from pathlib import Path
 from typing import Literal
-from uuid import uuid4
 
 from pydantic import Field
 
@@ -113,33 +114,33 @@ def _criteria(facts):
     }
 
 
-def _check(stage, payload, facts):
+def _check(stage, payload, criteria):
     artifact = SCHEMAS[stage].model_validate(payload).model_dump()
-    if stage in {"development", "tests"}:
-        methods = set()
-        for name, source in artifact["files"].items():
-            if (not re.fullmatch(r"[a-z][a-z0-9_]{0,49}\.py", name)
-                    or name.startswith("test_") != (stage == "tests")
-                    or not 0 < len(source) <= 16000):
-                raise ValueError("Use bounded, flat Python source filenames and test_*.py for tests")
-            try:
-                syntax = ast.parse(source)
-            except (SyntaxError, ValueError) as error:
-                raise ValueError(f"Invalid Python source in {name}") from error
-            methods.update(node.name for node in ast.walk(syntax)
-                           if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"))
-        if stage == "tests":
-            trace = artifact["trace"]
-            criteria = _criteria(facts)
-            if {row["criterion_id"] for row in trace} != criteria.keys():
-                raise ValueError("Traceability must cover every approved acceptance criterion")
-            if ({row["scenario"] for row in trace} != {"positive", "negative", "edge"}
-                    or any(row["test"] not in methods for row in trace)):
-                raise ValueError("Link existing test methods and include positive, negative and edge scenarios")
+    if stage not in {"development", "tests"}:
+        return artifact
+    methods = set()
+    for name, source in artifact["files"].items():
+        if (not re.fullmatch(r"[a-z][a-z0-9_]{0,49}\.py", name)
+                or name.startswith("test_") != (stage == "tests")
+                or not 0 < len(source) <= 16000):
+            raise ValueError("Use bounded, flat Python source filenames and test_*.py for tests")
+        try:
+            syntax = ast.parse(source)
+        except (SyntaxError, ValueError) as error:
+            raise ValueError(f"Invalid Python source in {name}") from error
+        methods.update(node.name for node in ast.walk(syntax)
+                       if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"))
+    if stage == "tests":
+        trace = artifact["trace"]
+        if {row["criterion_id"] for row in trace} != criteria.keys():
+            raise ValueError("Traceability must cover every approved acceptance criterion")
+        if ({row["scenario"] for row in trace} != {"positive", "negative", "edge"}
+                or any(row["test"] not in methods for row in trace)):
+            raise ValueError("Link existing test methods and include positive, negative and edge scenarios")
     return artifact
 
 
-def _mock(stage, facts, repository):
+def _mock(stage, criteria, repository):
     if stage == "design":
         return {"architecture": "Classroom example for the intake BRD. Extend intake.validate to require a "
                                 "nonblank description alongside title. Check scope against the selected run."}
@@ -159,8 +160,39 @@ def _mock(stage, facts, repository):
         source += f"    def {method}(self):\n        self.assertEqual(validate({expression}), {expected})\n\n"
     return {"files": {"test_intake.py": source}, "trace": [
         {"criterion_id": criterion, "scenario": scenario, "test": case[0]}
-        for criterion in _criteria(facts) for scenario, case in cases.items()
+        for criterion in criteria for scenario, case in cases.items()
     ]}
+
+
+def _generate(coordinator, stage, stages, preceding, facts, criteria):
+    repository = _sample() if stage == "design" else stages["design"]["repository"]
+    mock = coordinator.s.llm_provider.lower() == "mock"
+    if mock:
+        payload = _mock(stage, criteria, repository)
+    else:
+        agent = BaseAgent(coordinator.llm, ShortTermMemory(), coordinator.long)
+        agent.name = "delivery_" + stage
+        payload = agent._ask(
+            stage, DELIVERY_PROMPTS[stage], "",
+            {**facts, "repository": repository,
+             "upstream_artifacts": {key: stages[key]["artifact"] for key in preceding}},
+            SCHEMAS[stage],
+        ).model_dump()
+    entry = {"artifact": _check(stage, payload, criteria), "mode": "mock" if mock else "LLM", "status": "draft"}
+    if stage == "design":
+        entry["repository"] = repository
+    return entry
+
+
+def _execute(stages, artifact):
+    result = run_tests({**_source(stages), **artifact["files"]})
+    outcomes = dict(re.findall(r"^(test_\w+) \([^\n]+\) \.\.\. (ok|FAIL|ERROR)$",
+                               result["output"], flags=re.MULTILINE))
+    missing = sorted({row["test"] for row in artifact["trace"] if outcomes.get(row["test"]) != "ok"})
+    result.update(outcomes=outcomes, unreported_tests=missing)
+    if result["passed"] and missing:
+        result.update(passed=False, status="missing_tests")
+    return result
 
 
 def operate(bench, project, run, request, actor):
@@ -168,47 +200,22 @@ def operate(bench, project, run, request, actor):
         workflow, facts = _load(bench, project, run)
         stage, action = request.stage, request.action
         index = STAGES.index(stage)
-        _ready(workflow, request.revision, STAGES[:index])
+        preceding = STAGES[:index]
+        _ready(workflow, request.revision, preceding)
         stages = workflow["stages"]
+        criteria = _criteria(facts) if stage == "tests" else {}
         entry = stages.get(stage)
         if action == "generate":
-            repository = _sample() if stage == "design" else stages["design"]["repository"]
-            coordinator = bench.coordinator(project)
-            mock = coordinator.s.llm_provider.lower() == "mock"
-            if mock:
-                payload = _mock(stage, facts, repository)
-            else:
-                agent = BaseAgent(coordinator.llm, ShortTermMemory(), coordinator.long)
-                agent.name = "delivery_" + stage
-                context = {key: stages[key]["artifact"] for key in STAGES[:index]}
-                payload = agent._ask(
-                    stage, DELIVERY_PROMPTS[stage], "",
-                    {**facts, "repository": repository, "upstream_artifacts": context},
-                    SCHEMAS[stage],
-                ).model_dump()
-            entry = {"artifact": _check(stage, payload, facts), "mode": "mock" if mock else "LLM",
-                     "status": "draft"}
-            if stage == "design":
-                entry["repository"] = repository
+            entry = _generate(bench.coordinator(project), stage, stages, preceding, facts, criteria)
         elif not entry:
             raise ValueError("Generate this stage first")
         elif action == "edit":
-            entry.update(artifact=_check(stage, request.artifact, facts), status="draft", mode="edited")
+            entry.update(artifact=_check(stage, request.artifact, criteria), status="draft", mode="edited")
             entry.pop("result", None)
         elif action == "execute":
             if stage != "tests":
                 raise ValueError("Only test scripts can be executed")
-            source = _source(stages)
-            result = run_tests({**source, **entry["artifact"]["files"]})
-            outcomes = dict(re.findall(r"^(test_\w+) \([^\n]+\) \.\.\. (ok|FAIL|ERROR)$",
-                                       result["output"], flags=re.MULTILINE))
-            result["outcomes"] = outcomes
-            missing = sorted({row["test"] for row in entry["artifact"]["trace"]
-                              if outcomes.get(row["test"]) != "ok"})
-            result["unreported_tests"] = missing
-            if result["passed"] and missing:
-                result.update(passed=False, status="missing_tests")
-            entry.update(result=result, status="draft")
+            entry.update(result=_execute(stages, entry["artifact"]), status="draft")
         else:
             if action == "approve" and stage == "tests" and not entry.get("result", {}).get("passed"):
                 raise ValueError("Run the current test scripts successfully before approving")
@@ -224,7 +231,7 @@ def operate(bench, project, run, request, actor):
         for downstream in STAGES[index + 1:]:
             stages.pop(downstream, None)
         if stage == "tests":
-            entry["traceability"] = [{**row, **_criteria(facts)[row["criterion_id"]]}
+            entry["traceability"] = [{**row, **criteria[row["criterion_id"]]}
                                      for row in entry["artifact"]["trace"]]
         stages[stage] = entry
         workflow["revision"] += 1
@@ -240,9 +247,6 @@ def _source(stages):
 
 
 def publish(bench, project, run, request, actor):
-    import hashlib
-    import json
-
     with bench.project_lock(project):
         workflow, _ = _load(bench, project, run)
         _ready(workflow, request.revision, STAGES)

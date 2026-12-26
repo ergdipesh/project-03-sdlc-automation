@@ -7,6 +7,10 @@ Text = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_
 Index = Annotated[int, Field(strict=True, ge=0)]
 
 
+def acceptance_criterion_ids(story_id: str, count: int) -> list[str]:
+    return [f"{story_id}-AC-{index:03d}" for index in range(1, count + 1)]
+
+
 class ValidatedModel(BaseModel):
     model_config = ConfigDict(extra="forbid", revalidate_instances="always")
 

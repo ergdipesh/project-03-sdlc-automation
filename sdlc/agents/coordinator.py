@@ -7,7 +7,7 @@ import uuid
 from ..config import Settings
 from ..coverage import compute_coverage, compute_requirement_coverage
 from ..llm import get_llm
-from ..memory import LongTermMemory, SharedState, ShortTermMemory
+from ..memory import LongTermMemory, ShortTermMemory
 from ..models import ProcessingScope, RequirementReport, RunResult
 from ..rag.embeddings import get_embedder
 from ..rag.retriever import Retrieved, Retriever
@@ -51,7 +51,7 @@ class Coordinator:
         if analyze:
             findings, analysis_notes = agent.analyze(requirements, self.s.context_char_budget)
             notes.extend(analysis_notes)
-        if not analyze:
+        else:
             notes.append("Requirement analysis was skipped.")
         return RequirementReport(
             requirements=requirements, findings=findings, notes=notes, analysis_performed=analyze,
@@ -74,70 +74,68 @@ class Coordinator:
         report = self.extract_requirements(req.query, k=k, filters=filters, mode=mode, retrieval_options=retrieval_options)
         if not report.requirements:
             raise ValueError("No source-grounded requirements were extracted from the selected documents.")
-        state, short = SharedState(), ShortTermMemory()
-        state["query"], state["citations"] = query, report.citations
-        state["notes"] = list(report.notes)
-        us_agent = UserStoryAgent(self.llm, short, self.long)
-        tc_agent = TestCaseAgent(self.llm, short, self.long)
-        rf_agent = RefinementAgent(self.llm, short, self.long)
-        state["stories"], state["test_cases"] = [], []
-        by_id = {r.id: r for r in report.requirements}
+        short = ShortTermMemory()
+        story_agent = UserStoryAgent(self.llm, short, self.long)
+        test_agent = TestCaseAgent(self.llm, short, self.long)
+        refinement_agent = RefinementAgent(self.llm, short, self.long)
+        notes = list(report.notes)
+        stories, test_cases = [], []
+        requirements_by_id = {r.id: r for r in report.requirements}
         story_groups = []
-        for batch in requirement_batches(report.requirements, self.s.context_char_budget, us_agent.tokens, self.s.context_token_budget):
-            remaining = max_stories - len(state["stories"])
+        for batch in requirement_batches(report.requirements, self.s.context_char_budget,
+                                         story_agent.tokens, self.s.context_token_budget):
+            remaining = max_stories - len(stories)
             if remaining <= 0:
                 break
             context, labels = requirement_context(batch)
-            generated = us_agent.run(context, labels, remaining, query, requirements=batch,
-                                     start_index=len(state["stories"]) + 1)
-            state["stories"].extend(generated)
+            generated = story_agent.run(context, labels, remaining, query, requirements=batch,
+                                        start_index=len(stories) + 1)
+            stories.extend(generated)
             if generated:
                 story_groups.append(({s.id for s in generated}, context))
-        if not state["stories"]:
+        if not stories:
             raise ValueError("The model produced no grounded user stories from the extracted requirements.")
-        for story in state["stories"]:
-            context, _ = requirement_context([by_id[rid] for rid in story.requirement_ids])
-            state["test_cases"].extend(tc_agent.run([story], context, start_index=len(state["test_cases"]) + 1))
-
-        for rnd in range(max_refine_rounds):
-            state["coverage"] = compute_coverage(state["stories"], state["test_cases"])
-            if not state["coverage"]["uncovered"]:
-                break
-            failed = False
-            # Reuse bounded generation groups instead of putting a complete document in one prompt.
-            for group_ids, context in story_groups:
-                gaps = [gap for gap in state["coverage"]["uncovered"] if gap["story_id"] in group_ids]
-                if not gaps:
-                    continue
-                group_stories = [s for s in state["stories"] if s.id in group_ids]
-                group_cases = [c for c in state["test_cases"] if c.story_id in group_ids]
-                try:
-                    stories, extra, notes = rf_agent.run(
-                        group_stories, group_cases, gaps, context,
-                        used_case_ids={c.id for c in state["test_cases"]})
-                except LLMResponseError:
-                    state["notes"].append(f"Round {rnd + 1}: invalid refinement response; existing stories and tests preserved.")
-                    failed = True
-                    break
-                revised = {s.id: s for s in stories}
-                state["stories"] = [revised.get(s.id, s) for s in state["stories"]]
-                state["test_cases"].extend(extra)
-                state["notes"] += [f"Round {rnd + 1}: {note}" for note in notes]
-            if failed:
-                break
-        state["coverage"] = compute_coverage(state["stories"], state["test_cases"])
-
-        requirement_coverage = compute_requirement_coverage(report.requirements, state["stories"], state["test_cases"])
+        for story in stories:
+            context, _ = requirement_context([requirements_by_id[rid] for rid in story.requirement_ids])
+            test_cases.extend(test_agent.run([story], context, start_index=len(test_cases) + 1))
+        self._refine(refinement_agent, story_groups, stories, test_cases, notes, max_refine_rounds)
+        coverage = compute_coverage(stories, test_cases)
+        requirement_coverage = compute_requirement_coverage(report.requirements, stories, test_cases)
         if requirement_coverage["requirements_without_stories"]:
-            state["notes"].append("Some extracted requirements have no story. Review requirement coverage and the max_stories limit.")
-        result = RunResult(run_id=uuid.uuid4().hex, query=query, stories=state["stories"],
-                           test_cases=state["test_cases"], coverage=state["coverage"], notes=state["notes"],
-                           citations=state["citations"], requirements=report.requirements, findings=report.findings,
+            notes.append("Some extracted requirements have no story. Review requirement coverage and the max_stories limit.")
+        result = RunResult(run_id=uuid.uuid4().hex, query=query, stories=stories,
+                           test_cases=test_cases, coverage=coverage, notes=notes,
+                           citations=report.citations, requirements=report.requirements, findings=report.findings,
                            requirement_coverage=requirement_coverage, scope=report.scope)
         (self.s.data_dir / "runs" / f"{result.run_id}.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
         self.long.remember(f"Run for '{query}' produced {len(result.stories)} stories, "
                            f"{len(result.test_cases)} tests, {result.coverage['percent']}% mapped coverage (not semantically verified).", kind="run")
         return result
+
+    @staticmethod
+    def _refine(agent, story_groups, stories, cases, notes, rounds):
+        for round_number in range(1, rounds + 1):
+            uncovered = compute_coverage(stories, cases)["uncovered"]
+            if not uncovered:
+                return
+            # Keep prompts bounded by the original generation groups.
+            for story_ids, context in story_groups:
+                gaps = [gap for gap in uncovered if gap["story_id"] in story_ids]
+                if not gaps:
+                    continue
+                try:
+                    revised_stories, extra_cases, review_notes = agent.run(
+                        [story for story in stories if story.id in story_ids],
+                        [case for case in cases if case.story_id in story_ids],
+                        gaps, context, used_case_ids={case.id for case in cases},
+                    )
+                except LLMResponseError:
+                    notes.append(f"Round {round_number}: invalid refinement response; existing stories and tests preserved.")
+                    return
+                revisions = {story.id: story for story in revised_stories}
+                stories[:] = [revisions.get(story.id, story) for story in stories]
+                cases.extend(extra_cases)
+                notes.extend(f"Round {round_number}: {note}" for note in review_notes)
 
     def load_run(self, run_id: str) -> RunResult:
         if not run_id or any(c not in "0123456789abcdef" for c in run_id) or len(run_id) not in (8, 32):

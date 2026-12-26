@@ -4,6 +4,15 @@ import "./style.css";
 import { ProtectedRoute, authorizedFetch } from "./auth";
 import { Delivery, Incidents } from "./delivery";
 type Artifact = { id: string; [key: string]: unknown };
+type RunSummary = { run_id: string; query: string };
+type Job = {
+  id: string;
+  status: string;
+  stage: string;
+  progress: number;
+  error?: string;
+  run_id?: string;
+};
 type Project = {
   id: string;
   name: string;
@@ -39,7 +48,20 @@ const tabs = [
   "Settings",
   "Delivery",
   "Incidents",
-];
+] as const;
+type Tab = typeof tabs[number];
+const artifactKinds = ["requirements", "stories", "test_cases"] as const;
+type ArtifactKind = typeof artifactKinds[number];
+const artifactTab: Partial<Record<Tab, ArtifactKind>> = {
+  Requirements: "requirements",
+  Stories: "stories",
+  Tests: "test_cases",
+};
+
+function artifactStatus(snapshot: State, kind: ArtifactKind, id: string) {
+  return snapshot.approvals[kind + ":" + id]?.action || "draft";
+}
+
 async function api<T>(
   path: string,
   method = "GET",
@@ -73,21 +95,12 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   const [projects, setProjects] = useState<Project[]>([]),
     [project, setProject] = useState(""),
     [name, setName] = useState(""),
-    [tab, setTab] = useState("Documents");
-  const [runs, setRuns] = useState<{ run_id: string; query: string }[]>([]),
+    [tab, setTab] = useState<Tab>("Documents");
+  const [runs, setRuns] = useState<RunSummary[]>([]),
     [runId, setRunId] = useState(""),
     [state, setState] = useState<State | null>(null);
   const [documents, setDocuments] = useState<Record<string, unknown>>({}),
-    [jobs, setJobs] = useState<
-      {
-        id: string;
-        status: string;
-        stage: string;
-        progress: number;
-        error?: string;
-        run_id?: string;
-      }[]
-    >([]);
+    [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState(""),
     [actor, setActor] = useState("Reviewer"),
     [comment, setComment] = useState(""),
@@ -104,44 +117,37 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   const [editRevision, setEditRevision] = useState(0);
   const base = "/projects/" + project,
     runBase = base + "/runs/" + runId;
-  const kind =
-    tab === "Requirements"
-      ? "requirements"
-      : tab === "Tests"
-        ? "test_cases"
-        : "stories";
+  const kind = artifactTab[tab] ?? "stories";
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("sdlc-theme", theme);
   }, [theme]);
   async function refresh() {
     if (!project) return;
-    const key = project + ":" + runId;
-    const [d, r, j, p] = await Promise.all([
+    const selection = project + ":" + runId;
+    const [nextDocuments, nextRuns, nextJobs, settings] = await Promise.all([
       api<Record<string, unknown>>(base + "/documents"),
       api<typeof runs>(base + "/runs"),
       api<typeof jobs>(base + "/jobs"),
       api<Project>(base + "/settings"),
     ]);
-    if (context.current !== key) return;
-    setDocuments(d);
-    setRuns(r);
-    setJobs(j);
-    if (!settingsDirty.current) setMode(p.settings.integration_mode);
-    const completed = j.find(
+    if (context.current !== selection) return;
+    setDocuments(nextDocuments);
+    setRuns(nextRuns);
+    setJobs(nextJobs);
+    if (!settingsDirty.current) setMode(settings.settings.integration_mode);
+    const completed = nextJobs.find(
       (job) => job.id === submittedJob.current && job.status === "completed",
     );
-    const id = completed?.run_id || runId || r.at(-1)?.run_id;
+    const id = completed?.run_id || runId || nextRuns.at(-1)?.run_id;
     if (completed) submittedJob.current = null;
-    if (id) {
-      setRunId(id);
-      const snapshot = await api<State>(base + "/runs/" + id);
-      const changes = await api(base + "/runs/" + id + "/impact");
-      if (context.current === key) {
-        setState(snapshot);
-        setImpact(changes);
-      }
-    }
+    if (!id) return;
+    setRunId(id);
+    const snapshot = await api<State>(base + "/runs/" + id);
+    const changes = await api(base + "/runs/" + id + "/impact");
+    if (context.current !== selection) return;
+    setState(snapshot);
+    setImpact(changes);
   }
   async function action(fn: () => Promise<unknown>) {
     setError("");
@@ -163,11 +169,9 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   useEffect(() => {
     setState(null);
     setEditing(null);
-    void refresh().catch((e) => setError(String(e)));
-    const timer = setInterval(
-      () => void refresh().catch((e) => setError(String(e))),
-      2000,
-    );
+    const poll = () => void refresh().catch((e) => setError(String(e)));
+    poll();
+    const timer = setInterval(poll, 2000);
     return () => clearInterval(timer);
   }, [project, runId]);
   async function create() {
@@ -178,11 +182,11 @@ function App({ username, logout }: { username: string; logout: () => void }) {
       setProject(p.id);
     });
   }
-  async function decide(k: string, a: Artifact, decision: string) {
+  async function decide(kind: ArtifactKind, artifact: Artifact, decision: "approved" | "rejected") {
     await action(() =>
       api(runBase + "/decisions", "POST", {
-        kind: k,
-        artifact_id: a.id,
+        kind,
+        artifact_id: artifact.id,
         decision,
         revision: state!.revision,
         actor,
@@ -202,8 +206,8 @@ function App({ username, logout }: { username: string; logout: () => void }) {
       if (!response.ok) throw Error(JSON.stringify(await response.json()));
     });
   }
-  function artifacts(k: string) {
-    return (state?.run[k] as Artifact[]) || [];
+  function artifacts(kind: ArtifactKind) {
+    return state?.run[kind] ?? [];
   }
   return (
     <div className="shell">
@@ -400,7 +404,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                 Generate a workflow to review requirements, stories and tests.
               </section>
             )}
-            {state && ["Requirements", "Stories", "Tests"].includes(tab) && (
+            {state && artifactTab[tab] && (
               <>
                 <div className="stats">
                   <span>Snapshot revision {state.revision}</span>
@@ -410,8 +414,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                   <span>{artifacts(kind).length} artifacts</span>
                 </div>
                 {artifacts(kind).map((a) => {
-                  const status =
-                    state.approvals[kind + ":" + a.id]?.action || "draft";
+                  const status = artifactStatus(state, kind, a.id);
                   return (
                     <article key={a.id}>
                       <div className="row">
@@ -609,10 +612,9 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                     onChange={(e) => setComment(e.target.value)}
                   />
                 </label>
-                {["requirements", "stories", "test_cases"].flatMap((k) =>
+                {artifactKinds.flatMap((k) =>
                   artifacts(k).map((a) => {
-                    const status =
-                      state.approvals[k + ":" + a.id]?.action || "draft";
+                    const status = artifactStatus(state, k, a.id);
                     return (
                       <article key={k + a.id}>
                         <strong>

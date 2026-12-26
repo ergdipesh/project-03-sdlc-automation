@@ -7,9 +7,9 @@ import hashlib
 import json
 import time
 import uuid
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from pathlib import Path
 from threading import RLock, BoundedSemaphore
 
 from .agents.coordinator import Coordinator
@@ -20,11 +20,12 @@ from .agents.requirements import requirement_context
 from .coverage import compute_coverage, compute_requirement_coverage
 from .integrations.factory import get_connector
 from .memory import ShortTermMemory
-from .models import RunResult
+from .models import RunResult, acceptance_criterion_ids
 from .persistence import identifier, write_json, read_json
 from .telemetry import current
 
 KINDS = ("requirements", "stories", "test_cases")
+ACTIVE_JOB_STATUSES = {"queued", "running"}
 
 
 class Workbench:
@@ -38,7 +39,7 @@ class Workbench:
         self.capacity = BoundedSemaphore(8)
         for file in self.root.glob("*/jobs/*.json"):
             job = self.read(file)
-            if job["status"] in {"queued", "running"}:
+            if job["status"] in ACTIVE_JOB_STATUSES:
                 job.update(status="interrupted", error="Server stopped; review any saved results before submitting again")
                 write_json(file, job)
 
@@ -86,7 +87,7 @@ class Workbench:
     def delete(self, project):
         with self.project_lock(project):
             folder = self.path(project)
-            if any(self.read(p)["status"] in {"queued", "running"} for p in folder.glob("jobs/*.json")):
+            if any(self.read(p)["status"] in ACTIVE_JOB_STATUSES for p in folder.glob("jobs/*.json")):
                 raise ValueError("Wait for active jobs before deleting a project")
             if folder.resolve().parent != self.root.resolve() or folder.is_symlink():
                 raise ValueError("Unsafe project deletion path")
@@ -116,10 +117,11 @@ class Workbench:
             try:
                 progress("extracting requirements, generating and refining artifacts")
                 from .validation import metadata_filters, retrieval_options
-                run = self.coordinator(project).run(request.query, request.max_stories, request.k,
+                coordinator = self.coordinator(project)
+                run = coordinator.run(request.query, request.max_stories, request.k,
                     metadata_filters(request), request.max_refine_rounds, request.mode, retrieval_options(request))
                 progress("quality review")
-                review = QualityReviewAgent(self.coordinator(project).llm, ShortTermMemory(), self.coordinator(project).long).run(run)
+                review = QualityReviewAgent(coordinator.llm, ShortTermMemory(), coordinator.long).run(run)
                 state = dict(run=run.model_dump(), revision=1, created=time.time(), approvals={}, versions={}, history=[],
                              semantic_review=review, publications=[], metrics=dict(calls=metrics, token_counts="estimated", provider=self.settings.llm_provider, prompt_version="2",
                              latency_seconds=round(time.perf_counter() - started, 3)))
@@ -190,7 +192,7 @@ class Workbench:
             if state["revision"] != expected_revision:
                 raise ValueError("Revision conflict; reload before editing")
             old_run = state["run"]
-            candidate = json.loads(json.dumps(old_run))
+            candidate = deepcopy(old_run)
             artifact = next((a for a in candidate[kind] if a["id"] == artifact_id), None)
             if artifact is None:
                 raise FileNotFoundError("Artifact not found")
@@ -203,7 +205,7 @@ class Workbench:
             if kind == "stories":
                 previous = next(a for a in old_run[kind] if a["id"] == artifact_id)
                 if len(artifact["acceptance_criteria"]) != len(artifact.get("criterion_ids", [])):
-                    artifact["criterion_ids"] = [artifact_id + f"-AC-{i+1:03d}" for i in range(len(artifact["acceptance_criteria"]))]
+                    artifact["criterion_ids"] = acceptance_criterion_ids(artifact_id, len(artifact["acceptance_criteria"]))
                     artifact["criterion_requirement_ids"] = [artifact["requirement_ids"][:] for _ in artifact["acceptance_criteria"]]
                 if artifact["acceptance_criteria"] != previous["acceptance_criteria"] or artifact.get("criterion_requirement_ids") != previous.get("criterion_requirement_ids"):
                     candidate["test_cases"] = [c for c in candidate["test_cases"] if c["story_id"] != artifact_id]
@@ -249,11 +251,11 @@ class Workbench:
             if key not in state["versions"]:
                 raise FileNotFoundError("Artifact not found")
             impact = self.impact(project, state)
-            if decision == "approved" and artifact_id in impact["requirement_ids"] + impact["story_ids"] + impact["test_case_ids"]:
-                raise ValueError("Source changed; regenerate before approving")
-            if decision == "approved" and kind == "stories":
-                if not all(self._is_approved(state, "requirements", item["id"])
-                           for item in state["run"]["requirements"]):
+            if decision == "approved":
+                if any(artifact_id in ids for ids in (impact["requirement_ids"], impact["story_ids"], impact["test_case_ids"])):
+                    raise ValueError("Source changed; regenerate before approving")
+                if kind == "stories" and not all(self._is_approved(state, "requirements", item["id"])
+                                                for item in state["run"]["requirements"]):
                     raise ValueError("Approve the run's requirements before approving stories")
             event = dict(action=decision, artifact=key, actor=actor, comment=comment, revision=revision,
                          version=state["versions"][key], time=time.time())
@@ -274,12 +276,12 @@ class Workbench:
         with self.project_lock(project):
             state = self.state(project, run_id)
             run = RunResult(**state["run"])
-            test_case_ids = test_case_ids or []
+            requirement_ids, story_ids, test_case_ids = set(requirement_ids), set(story_ids), set(test_case_ids or ())
             if not requirement_ids and not story_ids and not test_case_ids:
                 raise ValueError("Select regeneration targets")
-            if set(test_case_ids) - {c.id for c in run.test_cases}:
+            if test_case_ids - {c.id for c in run.test_cases}:
                 raise ValueError("Unknown test case target")
-            if set(requirement_ids) - {r.id for r in run.requirements} or set(story_ids) - {s.id for s in run.stories}:
+            if requirement_ids - {r.id for r in run.requirements} or story_ids - {s.id for s in run.stories}:
                 raise ValueError("Unknown regeneration target")
             coord = self.coordinator(project)
             before = run.model_dump()
@@ -292,38 +294,39 @@ class Workbench:
                     run.stories.extend(UserStoryAgent(coord.llm, ShortTermMemory(), coord.long).run(
                         context, labels, 1, run.query, [req], start))
             case_stories = {c.story_id for c in run.test_cases if c.id in test_case_ids}
-            targets = case_stories | set(story_ids) | {s.id for s in run.stories if set(s.requirement_ids).intersection(requirement_ids)}
+            requirement_stories = {s.id for s in run.stories if requirement_ids.intersection(s.requirement_ids)}
+            targets = case_stories | story_ids | requirement_stories
             by_req = {r.id: r for r in run.requirements}
             for story in run.stories:
                 if story.id not in targets:
                     continue
-                context, _ = requirement_context([by_req[rid] for rid in story.requirement_ids])
+                story_requirements = [by_req[rid] for rid in story.requirement_ids]
+                context, labels = requirement_context(story_requirements)
                 if story.id in story_ids:
-                    context, labels = requirement_context([by_req[rid] for rid in story.requirement_ids])
                     replacements = UserStoryAgent(coord.llm, ShortTermMemory(), coord.long).run(context, labels, 1, run.query,
-                        [by_req[rid] for rid in story.requirement_ids])
+                        story_requirements)
                     if not replacements or set(replacements[0].requirement_ids) != set(story.requirement_ids):
                         raise ValueError("Regenerated story must preserve its original requirement associations")
                     replacement = replacements[0]
                     replacement.id = story.id
-                    replacement.criterion_ids = [story.id + f"-AC-{i+1:03d}" for i in range(len(replacement.acceptance_criteria))]
+                    replacement.criterion_ids = acceptance_criterion_ids(story.id, len(replacement.acceptance_criteria))
                     run.stories = [replacement if s.id == story.id else s for s in run.stories]
                     story = replacement
                 generated = TestCaseAgent(coord.llm, ShortTermMemory(), coord.long).run([story], context)
-                only_cases = story.id in case_stories and story.id not in story_ids and not set(story.requirement_ids).intersection(requirement_ids)
-                indexes = {i for c in run.test_cases if c.id in test_case_ids and c.story_id == story.id for i in c.covers}
-                if only_cases:
+                if story.id not in story_ids and story.id not in requirement_stories:
+                    indexes = {i for c in run.test_cases if c.id in test_case_ids and c.story_id == story.id
+                               for i in c.covers}
                     generated = [c for c in generated if set(c.covers).issubset(indexes)]
                     run.test_cases = [c for c in run.test_cases if not (c.id in test_case_ids and c.story_id == story.id)]
                 else:
                     run.test_cases = [c for c in run.test_cases if c.story_id != story.id]
                 used = {c.id for c in run.test_cases}
+                n = 1
                 for case in generated:
-                    n = 1
                     while f"TC-{n:03d}" in used:
                         n += 1
                     case.id = f"TC-{n:03d}"
-                    used.add(case.id)
+                    n += 1
                     run.test_cases.append(case)
             state["history"].append(dict(action="regenerate", actor=actor, time=time.time(), previous_run=before))
             state["run"] = run.model_dump()
@@ -351,17 +354,20 @@ class Workbench:
                 scope = connector.project if target == "jira" else connector.section
                 destination = json.dumps([connector.base, scope])
             ledger = list(state["publications"])
+            current_path = self.state_path(project, run_id)
             for path in self.path(project).glob("artifacts/*.json"):
-                if path != self.state_path(project, run_id):
+                if path != current_path:
                     ledger.extend(self.read(path)["publications"])
+            latest = {p["key"]: p for p in ledger if p["status"] != "failed"}
+            unresolved = {p["key"] for p in ledger if p["status"] in {"pending", "uncertain"}}
             results = []
             for artifact in selected:
                 key = self._publication_key(target, mode, kind, artifact, destination)
                 if mode == "real":
                     legacy = self._publication_key(target, mode, kind, artifact, f"real:{target}")
-                    if any(p["key"] == legacy and p["status"] in {"pending", "uncertain"} for p in ledger):
+                    if legacy in unresolved:
                         raise ValueError("Reconcile the earlier publication with unknown destination first")
-                old = next((p for p in reversed(ledger) if p["key"] == key and p["status"] != "failed"), None)
+                old = latest.get(key)
                 if old:
                     if old["status"] != "published":
                         raise ValueError("Uncertain publication requires reconciliation; automatic retry is blocked")
@@ -369,7 +375,7 @@ class Workbench:
                     continue
                 record = dict(key=key, artifact_id=artifact.id, target=target, mode=mode, status="pending", time=time.time())
                 state["publications"].append(record)
-                ledger.append(record)
+                latest[key] = record
                 self.save(project, state)  # intent is durable BEFORE the remote call
                 try:
                     subset = run.model_copy(update={kind: [artifact]})

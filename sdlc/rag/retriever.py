@@ -57,8 +57,12 @@ class Retriever:
         threshold = self.settings.min_relevance if min_score is None else min_score
         if mode not in {"hybrid", "vector", "keyword"} or not 0 <= threshold <= 1:
             raise ValueError("Invalid retrieval mode or relevance threshold")
-        pool = max(k, self.settings.retrieval_candidates)
-        dense, keyword = self.store.rankings(request.query, pool, filters, vector=mode != "keyword",
+        ordered, details = self._rank(request.query, max(k, self.settings.retrieval_candidates),
+                                      filters, mode, threshold, rerank)
+        return self._pack(ordered, details, k, filters, include_neighbors, token_budget)
+
+    def _rank(self, query, pool, filters, mode, threshold, rerank):
+        dense, keyword = self.store.rankings(query, pool, filters, vector=mode != "keyword",
                                              keyword=mode != "vector", min_vector_score=self.settings.min_vector_score)
         rankings = [dense, keyword] if mode == "hybrid" else [dense if mode == "vector" else keyword]
         fused = reciprocal_rank_fusion(rankings, self.settings.rrf_k)
@@ -66,8 +70,7 @@ class Retriever:
         for name, ranking in (("vector", dense), ("keyword", keyword)):
             for rank, (chunk, score) in enumerate(ranking, 1):
                 candidates[chunk.id] = chunk
-                details.setdefault(chunk.id, {})[name] = score
-                details[chunk.id][name + "_rank"] = rank
+                details.setdefault(chunk.id, {}).update({name: score, name + "_rank": rank})
         denominator = len(rankings)
         for cid in details:
             details[cid]["rrf"] = fused[cid]
@@ -80,13 +83,16 @@ class Retriever:
         if enabled and ordered:
             if self._reranker is None:
                 self._reranker = self._load_reranker()
-            values = self._reranker.score(request.query, ordered)
+            values = self._reranker.score(query, ordered)
             if len(values) != len(ordered) or any(not 0 <= value <= 1 for value in values):
                 raise ValueError("Reranker returned invalid scores")
             for chunk, score in zip(ordered, values):
                 details[chunk.id]["rerank"] = score
             ordered = sorted((c for c in ordered if details[c.id]["rerank"] >= self.settings.min_rerank_score),
                              key=lambda c: (-details[c.id]["rerank"], c.id))
+        return ordered, details
+
+    def _pack(self, ordered, details, k, filters, include_neighbors, token_budget):
         chosen, seen, characters, tokens = [], set(), 0, 0
         budget = self.settings.context_token_budget if token_budget is None else token_budget
         if type(budget) is not int or budget < 1 or budget > self.settings.context_token_budget:
@@ -117,22 +123,31 @@ class Retriever:
                 seeds.append(chunk)
         if include_neighbors:
             for seed in seeds:
-                for direction in ("previous_chunk_id", "next_chunk_id"):
-                    current = seed
-                    for _ in range(self.settings.neighbor_radius):
-                        cid = current.metadata.get(direction)
-                        neighbor = self.store.get_chunk(cid) if cid else None
-                        if neighbor is None or neighbor.metadata.get("version") != seed.metadata.get("version") or neighbor.metadata.get("doc_id") != seed.metadata.get("doc_id"):
-                            break
-                        if not self.store._match(neighbor.metadata, filters):
-                            break
-                        related = neighbor.metadata.get("section_index") == seed.metadata.get("section_index")
-                        related |= bool(set(neighbor.metadata.get("source_requirement_ids", [])).intersection(seed.metadata.get("source_requirement_ids", [])))
-                        if not related:
-                            break
-                        add(neighbor, True)
-                        current = neighbor
+                for neighbor in self._neighbors(seed, filters):
+                    add(neighbor, True)
         return chosen
+
+    def _neighbors(self, seed, filters):
+        origin = seed.metadata
+        for direction in ("previous_chunk_id", "next_chunk_id"):
+            current = seed
+            for _ in range(self.settings.neighbor_radius):
+                chunk_id = current.metadata.get(direction)
+                neighbor = self.store.get_chunk(chunk_id) if chunk_id else None
+                if neighbor is None:
+                    break
+                meta = neighbor.metadata
+                if meta.get("version") != origin.get("version") or meta.get("doc_id") != origin.get("doc_id"):
+                    break
+                if not self.store._match(meta, filters):
+                    break
+                same_section = meta.get("section_index") == origin.get("section_index")
+                shared_requirements = set(meta.get("source_requirement_ids", [])).intersection(
+                    origin.get("source_requirement_ids", []))
+                if not (same_section or shared_requirements):
+                    break
+                yield neighbor
+                current = neighbor
 
     def _load_reranker(self):
         from .reranker import CrossEncoderReranker

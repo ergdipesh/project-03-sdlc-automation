@@ -9,7 +9,7 @@ from sdlc.agents.base import LLMResponseError
 from sdlc.agents.coordinator import Coordinator
 from sdlc.config import Settings
 from sdlc.models import Requirement, RequirementAnalysisReport
-from sdlc.validation import FilterRequest, ProcessingRequest, SearchRequest, metadata_filters, retrieval_options
+from sdlc.validation import ProcessingRequest, SearchRequest, metadata_filters, retrieval_options
 
 
 def source_options(parser):

@@ -1,5 +1,4 @@
 """Memory & context management.
-- SharedState: blackboard shared by agents within ONE pipeline run.
 - ShortTermMemory: rolling window of recent agent messages (trimmed by char budget).
 - LongTermMemory: persistent notes (team conventions, reviewer feedback) recalled semantically in later runs."""
 import json
@@ -12,10 +11,6 @@ from pathlib import Path
 import numpy as np
 
 from .rag.embeddings import Embedder
-
-
-class SharedState(dict):
-    """Plain dict blackboard: state['stories'], state['test_cases'], state['coverage'], ..."""
 
 
 class ShortTermMemory:

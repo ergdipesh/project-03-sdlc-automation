@@ -4,6 +4,9 @@ from .test_case import TestCaseAgent
 
 from .prompts import REFINEMENT_INSTR as INSTR
 
+FIXED_STORY_FIELDS = ("acceptance_criteria", "sources", "priority", "requirement_ids",
+                      "criterion_ids", "criterion_requirement_ids")
+
 
 class RefinementAgent(BaseAgent):
     name = "RefinementAgent"
@@ -25,10 +28,7 @@ class RefinementAgent(BaseAgent):
             if old is None:
                 notes.append(f"Ignored unknown story {proposal.id}.")
                 continue
-            if (proposal.acceptance_criteria != old.acceptance_criteria or proposal.sources != old.sources
-                    or proposal.priority != old.priority or proposal.requirement_ids != old.requirement_ids
-                    or proposal.criterion_ids != old.criterion_ids
-                    or proposal.criterion_requirement_ids != old.criterion_requirement_ids):
+            if any(getattr(proposal, field) != getattr(old, field) for field in FIXED_STORY_FIELDS):
                 rejected.add(proposal.id)
                 notes.append(f"Preserved {old.id}: criteria, sources, requirement links and priority cannot change during refinement.")
                 continue

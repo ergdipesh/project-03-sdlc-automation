@@ -1,6 +1,5 @@
 """Small labeled retrieval evaluation, isolated from the user's active index."""
 import hashlib
-import json
 import tempfile
 from dataclasses import replace
 from pathlib import Path

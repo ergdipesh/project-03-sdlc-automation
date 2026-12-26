@@ -325,10 +325,11 @@ PARSERS = {".pdf": parse_pdf, ".docx": parse_docx, ".md": parse_text, ".txt": pa
 
 def parse_document(path, settings=None):
     path = Path(path)
-    if path.suffix.lower() not in PARSERS:
+    suffix = path.suffix.lower()
+    if suffix not in PARSERS:
         raise ValueError(f"Unsupported file type {path.suffix}. Supported: {', '.join(PARSERS)}")
-    if path.suffix.lower() == ".pdf":
+    if suffix == ".pdf":
         return parse_pdf(path, settings)
-    if path.suffix.lower() in {".xlsx", ".xlsm"}:
+    if suffix in {".xlsx", ".xlsm"}:
         return parse_excel(path, settings)
-    return PARSERS[path.suffix.lower()](path)
+    return PARSERS[suffix](path)
