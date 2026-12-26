@@ -36,3 +36,38 @@ def test_streamlit_requirements_analysis_and_document_generation(client, coord, 
     assert run["scope"]["mode"] == "document" and len(run["requirements"]) == 13
     assert run["requirement_coverage"]["requirements_without_stories"]
     assert any(metric.label == "Requirements with tests" for metric in app.metric)
+
+
+def test_streamlit_hybrid_search_versions_and_evaluation_controls(client, coord, monkeypatch):
+    coord.ingest_file("sample_docs/sample_brd.md")
+    calls = []
+    class Response:
+        def __init__(self, response):
+            self.response, self.ok, self.text = response, response.is_success, response.text
+        def json(self):
+            return self.response.json()
+        def raise_for_status(self):
+            self.response.raise_for_status()
+    def get(url, **kwargs):
+        path = urlsplit(url).path
+        calls.append(("GET", path))
+        return Response(client.get(path))
+    def post(url, **kwargs):
+        path = urlsplit(url).path
+        calls.append(("POST", path, kwargs.get("json")))
+        return Response(client.post(path, json=kwargs.get("json")))
+    monkeypatch.setattr("requests.get", get)
+    monkeypatch.setattr("requests.post", post)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app_streamlit.py"), default_timeout=30).run()
+    app.selectbox(key="search_retrieval").select("keyword").run()
+    app.text_input(key="search_requirement_ref").set_value("FR-5").run()
+    app.text_input(key="search_query").set_value("FR-5").run()
+    assert not app.exception
+    payload = [call[2] for call in calls if call[:2] == ("POST", "/search")][-1]
+    assert payload["mode"] == "keyword" and payload["requirement_ref"] == "FR-5"
+    app.selectbox(key="versions_doc").select("sample_brd.md").run()
+    app.button(key="show_versions").click().run()
+    assert ("GET", "/documents/sample_brd.md/versions") in calls
+    app.button(key="evaluate_retrieval").click().run()
+    assert not app.exception
+    assert set(app.session_state["retrieval_evaluation"]["results"]) == {"vector", "keyword", "hybrid"}

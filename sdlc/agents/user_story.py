@@ -1,17 +1,7 @@
 from ..models import Requirement, RequirementStoriesResponse, StoriesResponse, UserStory
 from .base import BaseAgent
 
-INSTR = (
-    "Generate INVEST-style user stories ONLY from INPUT_JSON.requirements when supplied; "
-    "otherwise use the requirements in CONTEXT. Respect INPUT_JSON.query when present. Output JSON: "
-    '{"stories":[{"title":"...","as_a":"...","i_want":"...","so_that":"...",'
-    '"acceptance_criteria":["Given..., when..., then..."],"priority":"Must|Should|Could","sources":["S1"],'
-    '"requirement_ids":["REQ-..."],"criterion_requirement_ids":[["REQ-..."]]}]}. '
-    "Max items = INPUT_JSON.max_items. Each story needs 2-4 testable criteria. "
-    "Each criterion must cite one or more supplied requirement ids, in a parallel list matching criterion order. "
-    "The union of criterion links must equal the story requirement_ids. Do not invent requirement ids. "
-    "Include at least one source label supporting those requirements. Flagged requirements remain unchanged."
-)
+from .prompts import USER_STORY_INSTR as INSTR
 
 
 class UserStoryAgent(BaseAgent):

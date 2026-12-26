@@ -373,12 +373,12 @@ def test_api_integration_errors_and_missing_runs(client, coord, monkeypatch):
     run = coord.run("login", max_stories=1)
     monkeypatch.delenv("JIRA_BASE_URL", raising=False)
     response = client.post("/push", json={"run_id": run.run_id, "target": "jira"})
-    assert response.status_code == 400
-    assert "configuration missing" in response.json()["detail"]
+    assert response.status_code == 409
+    assert "approved publishing" in response.json()["detail"]
     assert client.post("/push", json={"run_id": run.run_id, "target": "typo"}).status_code == 422
     for path in ["/runs/00000000", "/runs/00000000/export/stories"]:
         assert client.get(path).status_code == 404
-    assert client.post("/push", json={"run_id": "00000000", "target": "mock"}).status_code == 404
+    assert client.post("/push", json={"run_id": "00000000", "target": "mock"}).status_code == 409
 
 
 def test_jira_push_does_not_initialize_testrail(client, coord, monkeypatch):
@@ -390,5 +390,4 @@ def test_jira_push_does_not_initialize_testrail(client, coord, monkeypatch):
         assert kind == "jira"
         return FakeJira()
     monkeypatch.setattr("sdlc.api.get_connector", connector)
-    assert client.post("/push", json={"run_id": run.run_id, "target": "jira"}).json() == {
-        "stories": [{"key": "PROJ-1"}]}
+    assert client.post("/push", json={"run_id": run.run_id, "target": "jira"}).status_code == 409

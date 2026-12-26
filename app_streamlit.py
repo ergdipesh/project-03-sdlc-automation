@@ -34,6 +34,38 @@ def post(path, payload):
         return None
 
 
+def source_filter_controls(prefix):
+    options = {}
+    with st.expander("Additional source filters"):
+        for field, label in (("section", "Section title"), ("sheet", "Excel sheet"), ("requirement_ref", "Original requirement reference")):
+            value = st.text_input(label, key=f"{prefix}_{field}")
+            if value:
+                options[field] = value
+        page = st.number_input("PDF page (0 = any)", min_value=0, value=0, key=f"{prefix}_page")
+        version = st.number_input("Active document version (0 = any)", min_value=0, value=0, key=f"{prefix}_version")
+        if page:
+            options["page"] = page
+        if version:
+            options["version"] = version
+    return options
+
+
+def retrieval_controls(prefix):
+    options = {}
+    with st.expander("Retrieval options"):
+        mode = st.selectbox("Search method", ["hybrid", "keyword", "vector"],
+                            index=["hybrid", "keyword", "vector"].index(health.json().get("retrieval_mode", "hybrid")), key=f"{prefix}_retrieval")
+        options["retrieval_mode"] = mode
+        options["min_score"] = st.slider("Minimum fused rank score", 0.0, 1.0, 0.0, key=f"{prefix}_score")
+        configured = health.json().get("reranker", "none") != "none"
+        options["rerank"] = st.checkbox("Use configured reranker", value=configured, disabled=not configured, key=f"{prefix}_rerank")
+        options["include_neighbors"] = st.checkbox("Include related neighboring chunks", key=f"{prefix}_neighbors")
+        maximum = health.json().get("context_token_budget", 8000)
+        options["token_budget"] = st.number_input("Context token budget", min_value=1, max_value=maximum,
+                                                  value=maximum, key=f"{prefix}_budget")
+    return options
+
+
 def processing_controls(prefix, document_default=False):
     choice = st.radio("Processing scope", ["Query", "Complete documents"],
                       index=1 if document_default else 0, key=f"{prefix}_mode", horizontal=True)
@@ -47,8 +79,10 @@ def processing_controls(prefix, document_default=False):
     if choice == "Query":
         payload["query"] = st.text_input("Query", "user registration and login", key=f"{prefix}_query")
         payload["k"] = st.slider("Retrieved chunks", 1, 50, 8, key=f"{prefix}_k")
+        payload.update(retrieval_controls(prefix))
     else:
         st.caption("Every chunk in the selected documents is processed. Retrieval top-k does not limit extraction.")
+    payload.update(source_filter_controls(prefix))
     return payload
 
 
@@ -61,7 +95,8 @@ def render_requirements(report):
         with st.expander(f"{requirement['id']} [{requirement['category']}]"):
             st.write(requirement["text"])
             for source in requirement["sources"]:
-                st.caption(f"{source['doc']} > {source['section']}; page {source['page']}; chunk {source['chunk_id']}")
+                st.caption(f"{source['doc']} > {source['section']}; version {source.get('version')}; page {source['page']}; "
+                           f"sheet {source.get('sheet')}; cells {source.get('cell_range')}; chunk {source['chunk_id']}")
                 st.write("Supporting evidence: " + source["evidence"])
     if report.get("analysis_performed") is False:
         st.caption("Requirement analysis has not been run.")
@@ -78,26 +113,49 @@ def render_requirements(report):
 t1, t2, tr, t3, t4 = st.tabs(["1. Knowledge base", "2. Search", "3. Requirements", "4. Generate", "5. Export / Push"])
 with t1:
     dtype = st.selectbox("Document type", ["BRD", "PRD", "Test", "Other"])
-    files = st.file_uploader("Upload BRD / PRD / Test docs", type=["pdf", "docx", "md", "txt"], accept_multiple_files=True)
+    files = st.file_uploader("Upload BRD / PRD / Test docs", type=["pdf", "docx", "md", "txt", "xlsx", "xlsm"], accept_multiple_files=True)
+    ocr = st.checkbox("Use OCR for scanned PDF pages", value=health.json().get("ocr_enabled", False), key="upload_ocr")
     if files and st.button("Ingest"):
         for file in files:
             try:
                 response = requests.post(f"{API}/documents", files={"file": (file.name, file.getvalue())},
-                                         data={"doc_type": dtype}, timeout=120)
+                                         data={"doc_type": dtype, "ocr": str(ocr).lower()}, timeout=120)
                 st.write(file.name, response.json())
                 if response.ok:
                     documents = requests.get(f"{API}/documents", timeout=10).json()
             except (requests.RequestException, ValueError) as error:
                 st.error(str(error))
     st.json(documents)
+    selected_version_doc = st.selectbox("Inspect document versions", ["Select a document"] + list(documents), key="versions_doc")
+    if selected_version_doc != "Select a document" and st.button("Show versions", key="show_versions"):
+        try:
+            response = requests.get(f"{API}/documents/{selected_version_doc}/versions", timeout=30)
+            response.raise_for_status()
+            st.json(response.json())
+        except requests.RequestException as error:
+            st.error(str(error))
 
 with t2:
-    query = st.text_input("Search your documents")
+    query = st.text_input("Search your documents", key="search_query")
+    search_options = retrieval_controls("search")
+    search_options["mode"] = search_options.pop("retrieval_mode")
+    search_options.update(source_filter_controls("search"))
     if query:
-        results = post("/search", {"query": query})
+        results = post("/search", {"query": query, **search_options})
         for hit in results or []:
-            with st.expander(f"{hit['doc']} > {hit['section']} (score {hit['score']})"):
+            with st.expander(f"{hit['doc']} > {hit['section']} (rank score {hit['score']})"):
                 st.write(hit["text"])
+                st.caption(f"Version {hit.get('version')}; page {hit.get('page')}; sheet {hit.get('sheet')}; cells {hit.get('cell_range')}")
+                st.json(hit.get("scores", {}))
+    if st.button("Evaluate sample retrieval dataset", key="evaluate_retrieval"):
+        evaluation = post("/retrieval/evaluate", {"k": 3, "mode": "all"})
+        if evaluation is not None:
+            st.session_state["retrieval_evaluation"] = evaluation
+    evaluation = st.session_state.get("retrieval_evaluation")
+    if evaluation:
+        st.caption("Small labeled classroom fixture; scores do not establish production accuracy.")
+        st.dataframe(pd.DataFrame([{ "mode": mode, **result["metrics"] } for mode, result in evaluation["results"].items()]),
+                     use_container_width=True)
 
 with tr:
     options = processing_controls("extract", document_default=True)
@@ -180,8 +238,5 @@ with t4:
                 st.download_button(f"Download {kind}.csv", response.text, f"{run['run_id']}_{kind}.csv")
             except requests.RequestException as error:
                 st.error(str(error))
-        target = st.selectbox("Push to", ["mock", "jira", "testrail"])
-        if st.button("Push"):
-            result = post("/push", {"run_id": run["run_id"], "target": target})
-            if result is not None:
-                st.json(result)
+        st.info("Publishing requires artifact approvals in the project workbench.")
+        st.link_button("Open review workbench", f"{API}/workbench/")

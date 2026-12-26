@@ -1,15 +1,15 @@
 import json
+import time
+from ..telemetry import record
 
 from pydantic import BaseModel
 
+from ..config import Settings
 from ..llm import LLM, extract_json
+from ..rag.tokens import TokenCounter
 from ..memory import LongTermMemory, ShortTermMemory
 
-SYSTEM = (
-    "You are a senior business analyst / QA lead in an enterprise software team. "
-    "Ground EVERYTHING in the provided CONTEXT; never invent requirements. "
-    "Cite sources by their labels (e.g. S1). Reply with ONLY valid JSON, no commentary."
-)
+from .prompts import BASE_SYSTEM as SYSTEM
 
 
 class LLMResponseError(RuntimeError):
@@ -21,6 +21,8 @@ class BaseAgent:
 
     def __init__(self, llm: LLM, short: ShortTermMemory, long: LongTermMemory):
         self.llm, self.short, self.long = llm, short, long
+        self.settings = getattr(long, "settings", None) or Settings()
+        self.tokens = TokenCounter(self.settings.token_backend, self.settings.tokenizer_encoding)
 
     def _ask(self, task: str, instructions: str, context: str, payload: dict,
              schema: type[BaseModel], recall_query: str = "") -> BaseModel:
@@ -30,10 +32,19 @@ class BaseAgent:
             f"TEAM CONVENTIONS / PAST FEEDBACK:\n{chr(10).join('- ' + c for c in conventions) or '(none)'}\n\n"
             f"RECENT AGENT ACTIVITY:\n{self.short.render() or '(none)'}\n\n"
             f"CONTEXT:\n{context or '(none)'}\n\n"
-            f"INPUT_JSON:\n{json.dumps(payload)}"
+            f"INPUT_JSON:\n{json.dumps(payload, ensure_ascii=False)}"
         )
         for _ in range(2):
-            raw = self.llm.complete(SYSTEM, prompt)
+            if self.tokens.count(SYSTEM + prompt) + self.settings.llm_output_tokens > self.settings.llm_context_tokens:
+                raise LLMResponseError("Prompt exceeds the configured model token budget; source requirements were not truncated")
+            started = time.perf_counter()
+            try:
+                raw = self.llm.complete(SYSTEM, prompt, max_tokens=self.settings.llm_output_tokens)
+                record(self.name, time.perf_counter() - started, self.tokens.count(SYSTEM + prompt), self.tokens.count(raw), True)
+            except Exception as error:
+                record(self.name, time.perf_counter() - started, self.tokens.count(SYSTEM + prompt), 0, False)
+                last_error = type(error).__name__
+                continue
             try:
                 data = schema.model_validate(extract_json(raw))
                 self.short.add(self.name, f"{task} -> ok")

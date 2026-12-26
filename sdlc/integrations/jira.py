@@ -26,7 +26,8 @@ class JiraConnector(Connector):
                     + "\n\nSources: " + ", ".join(run.citations.get(c, {}).get("doc", c) for c in s.sources))
             r = requests.post(f"{self.base}/rest/api/3/issue", auth=self.auth, timeout=30, json={"fields": {
                 "project": {"key": self.project}, "summary": s.title, "issuetype": {"name": "Story"},
-                "description": _adf(desc)}})
+                "description": _adf(desc + "\nRequirement IDs: " + ", ".join(s.requirement_ids)),
+                "labels": ["sdlc-" + run.run_id + "-" + s.id.lower()]}})
             r.raise_for_status()
             out.append({"id": s.id, "key": r.json()["key"]})
         return out

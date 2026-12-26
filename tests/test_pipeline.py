@@ -68,5 +68,5 @@ def test_api(tmp_path, monkeypatch):
     run = c.post("/generate", json={"query": "login lock", "max_stories": 3}).json()
     assert run["coverage"]["percent"] == 100.0
     assert "story_id" in c.get(f"/runs/{run['run_id']}/export/test_cases").text
-    assert "stories" in c.post("/push", json={"run_id": run["run_id"], "target": "mock"}).json()
+    assert c.post("/push", json={"run_id": run["run_id"], "target": "mock"}).status_code == 409
     assert c.post("/generate", json={"query": "x", "doc_type": "PRD"}).status_code == 422

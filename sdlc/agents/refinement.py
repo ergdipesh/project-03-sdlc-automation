@@ -2,13 +2,7 @@ from ..models import RefinementResponse, TestCase, UserStory
 from .base import BaseAgent
 from .test_case import TestCaseAgent
 
-INSTR = (
-    "Review the stories and tests in INPUT_JSON against CONTEXT. Close the gaps in 'uncovered'. "
-    "You may clarify story title/as_a/i_want/so_that only. Keep acceptance_criteria EXACTLY unchanged, "
-    "including order, and preserve ids, priorities, sources, requirement_ids, criterion_ids and criterion_requirement_ids. Do not delete stories. Output JSON: "
-    '{"stories":[full revised stories with SAME ids],"added_test_cases":[same shape as test cases],'
-    '"notes":["what you changed"]}.'
-)
+from .prompts import REFINEMENT_INSTR as INSTR
 
 
 class RefinementAgent(BaseAgent):

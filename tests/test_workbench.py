@@ -1,0 +1,302 @@
+import json
+import time
+from copy import deepcopy
+
+import pytest
+
+from sdlc.workbench import Workbench
+from sdlc.validation import GenerateRequest
+from sdlc.agents.quality import QualityReviewAgent
+from sdlc.memory import ShortTermMemory
+
+
+@pytest.fixture
+def bench(coord):
+    value = Workbench(coord.s)
+    project = value.create("Classroom")['id']
+    value.coordinator(project).ingest_file("sample_docs/sample_brd.md")
+    yield value, project
+    value.executor.shutdown(wait=True)
+
+
+def generate(bench, count=2):
+    value, project = bench
+    return value.generate(project, GenerateRequest(mode="document", max_stories=count))
+
+
+def approve_all(bench, state):
+    value, project = bench
+    for kind in ("requirements", "stories", "test_cases"):
+        for artifact in state["run"][kind]:
+            value.decide(project, state["run"]["run_id"], kind, artifact["id"], "approved", state["revision"], "Teacher", "Reviewed")
+
+
+def test_offline_complete_review_publish_and_persistence(bench):
+    value, project = bench
+    state = generate(bench)
+    run = state['run']['run_id']
+    assert state['metrics']['calls'] and state['metrics']['latency_seconds'] > 0
+    assert state['semantic_review']['method'] == 'mock_unverified'
+    assert all(c['status'] == 'not_verified' for c in state['semantic_review']['criteria'])
+    assert state['run']['requirement_coverage']['traceability']
+    with pytest.raises(ValueError, match='approved'):
+        value.publish(project, run, 'jira', 'mock')
+    approve_all(bench, state)
+    first = value.publish(project, run, 'jira', 'mock')
+    assert len(first) == 2 and all(p['external_id'].startswith('MOCK-') for p in first)
+    assert value.publish(project, run, 'jira', 'mock') == first
+    cases = value.publish(project, run, 'testrail', 'mock')
+    assert cases and len({p['external_id'] for p in cases}) == len(cases)
+    assert len(list((value.coordinator(project).s.data_dir / 'exports').glob('MOCK-*.json'))) == 6
+    assert value.state(project, run)['history']
+    assert value.state(project, run)['publications'] == first + cases
+
+
+def test_project_isolation_and_path_validation(bench):
+    value, project = bench
+    other = value.create('Other')['id']
+    assert value.coordinator(other).store.docs() == {}
+    state = generate(bench)
+    with pytest.raises(FileNotFoundError):
+        value.state(other, state['run']['run_id'])
+    with pytest.raises(ValueError):
+        value.path('../escape')
+
+
+def test_edit_versions_invalidate_approvals_and_stale_tests(bench):
+    value, project = bench
+    state = generate(bench)
+    approve_all(bench, state)
+    story = state['run']['stories'][0]
+    edited = value.update(project, state['run']['run_id'], 'stories', story['id'],
+                         {'acceptance_criteria': ['Given a customer, when they login, then login succeeds']}, 1, 'Teacher', 'Clarified')
+    assert edited['revision'] == 2 and not edited['approvals']
+    assert not any(c['story_id'] == story['id'] for c in edited['run']['test_cases'])
+    assert edited['history'][-1]['previous_run'] == state['run']
+    assert edited['semantic_review']['method'] == 'stale'
+    with pytest.raises(ValueError, match='Revision conflict'):
+        value.update(project, state['run']['run_id'], 'stories', story['id'], {'title': 'Lost edit'}, 1, 'Other', '')
+
+
+def test_source_changes_block_approval_and_publishing(bench):
+    value, project = bench
+    state = generate(bench)
+    approve_all(bench, state)
+    value.coordinator(project).ingest_file('sample_docs/sample_brd.md')
+    impact = value.impact(project, state)
+    assert impact['requirement_ids'] and impact['story_ids'] and impact['test_case_ids']
+    with pytest.raises(ValueError, match='Source'):
+        value.publish(project, state['run']['run_id'], 'jira', 'mock')
+    with pytest.raises(ValueError, match='Source'):
+        value.decide(project, state['run']['run_id'], 'stories', state['run']['stories'][0]['id'], 'approved', 1, 'Teacher', '')
+
+
+def test_targeted_regeneration_preserves_unrelated_stories(bench):
+    value, project = bench
+    state = generate(bench)
+    original = deepcopy(state['run']['stories'])
+    result = value.regenerate(project, state['run']['run_id'], [], [original[0]['id']], 'Teacher')
+    assert result['run']['stories'] == original
+    assert len({c['id'] for c in result['run']['test_cases']}) == len(result['run']['test_cases'])
+    missing = result['run']['requirement_coverage']['requirements_without_stories'][0]
+    regenerated = value.regenerate(project, state['run']['run_id'], [missing], [], 'Teacher')
+    assert len(regenerated['run']['stories']) == 3
+    assert regenerated['run']['stories'][:2] == original
+
+
+def test_publication_uncertainty_blocks_retry_until_reconciled(bench, monkeypatch):
+    value, project = bench
+    state = generate(bench, 1)
+    approve_all(bench, state)
+    calls = []
+    class Connector:
+        def push_stories(self, run):
+            calls.append(True)
+            raise TimeoutError('May have created remote issue')
+    monkeypatch.setattr('sdlc.workbench.get_connector', lambda *args: Connector())
+    for _ in range(2):
+        with pytest.raises(ValueError):
+            value.publish(project, state['run']['run_id'], 'jira', 'real')
+    assert len(calls) == 1
+    saved = value.state(project, state['run']['run_id'])
+    key = saved['publications'][0]['key']
+    value.reconcile(project, state['run']['run_id'], key, 'PROJ-42', 'Teacher')
+    assert value.publish(project, state['run']['run_id'], 'jira', 'real')[0]['external_id'] == 'PROJ-42'
+
+
+def test_background_job_records_completion_and_failures(bench):
+    value, project = bench
+    job = value.job(project, GenerateRequest(mode='document', max_stories=1))
+    value.futures[job['id']].result(timeout=20)
+    path = value.path(project) / 'jobs' / (job['id']+'.json')
+    for _ in range(500):
+        saved = value.read(path)
+        if saved['status'] in {'completed','failed'}:
+            break
+        time.sleep(.02)
+    assert saved['status'] == 'completed' and saved['progress'] == 100 and saved['run_id']
+
+
+def test_semantic_reviewer_uses_original_requirements_and_rejects_unknown_ids(bench):
+    value, project = bench
+    state = generate(bench, 1)
+    from sdlc.models import RunResult
+    run = RunResult(**state['run'])
+    coord = value.coordinator(project)
+    coord.s.llm_provider = 'openai'
+    class Model:
+        def complete(self, system, prompt, **kwargs):
+            assert run.requirements[0].text in prompt
+            return json.dumps({'judgments':[{'test_id':'unknown','verified':True,'reason':'fiction'}]})
+    agent = QualityReviewAgent(Model(), ShortTermMemory(), coord.long)
+    with pytest.raises(ValueError, match='unsupported'):
+        agent.run(run)
+
+
+def test_real_jira_rest_contract_with_mocked_transport(bench, monkeypatch):
+    value, project = bench
+    state = generate(bench, 1)
+    approve_all(bench, state)
+    for key, item in {'JIRA_BASE_URL':'https://example.invalid','JIRA_EMAIL':'teacher@example.invalid',
+                      'JIRA_API_TOKEN':'fixture','JIRA_PROJECT_KEY':'SDLC'}.items():
+        monkeypatch.setenv(key,item)
+    def post(url, **kwargs):
+        assert url.endswith('/rest/api/3/issue')
+        assert kwargs['json']['fields']['issuetype']['name'] == 'Story'
+        assert kwargs['json']['fields']['description']['type'] == 'doc'
+        return type('Response', (), {'raise_for_status':lambda self:None, 'json':lambda self:{'key':'SDLC-1'}})()
+    monkeypatch.setattr('requests.post', post)
+    assert value.publish(project, state['run']['run_id'], 'jira', 'real')[0]['external_id'] == 'SDLC-1'
+
+
+def test_real_testrail_rest_contract_with_mocked_transport(bench, monkeypatch):
+    value, project = bench
+    state = generate(bench, 1)
+    approve_all(bench, state)
+    for key,item in {'TESTRAIL_BASE_URL':'https://example.invalid','TESTRAIL_USER':'teacher', 'TESTRAIL_API_KEY':'fixture'}.items():
+        monkeypatch.setenv(key,item)
+    def post(url, **kwargs):
+        assert '/api/v2/add_case/' in url and 'REQ-' in kwargs['json']['refs']
+        assert kwargs['json']['custom_steps']
+        return type('Response', (), {'raise_for_status':lambda self:None, 'json':lambda self:{'id':123}})()
+    monkeypatch.setattr('requests.post',post)
+    assert value.publish(project,state['run']['run_id'],'testrail','real')[0]['external_id'] == 'C123'
+
+
+def test_project_api_workflow(client):
+    project = client.post('/projects',json={'name':'API Project'}).json()['id']
+    base = '/projects/'+project
+    with open('sample_docs/sample_brd.md','rb') as file:
+        assert client.post(base+'/documents',files={'file':('brd.md',file)}).status_code == 200
+    assert client.get(base+'/documents').json()
+    response = client.post(base+'/jobs',json={'mode':'document','max_stories':1})
+    assert response.status_code == 200
+    for _ in range(500):
+        jobs = client.get(base+'/jobs').json()
+        if jobs[0]['status'] in {'completed','failed'}:
+            break
+        time.sleep(.02)
+    assert jobs[0]['status'] == 'completed', jobs
+    run_id = jobs[0]['run_id']
+    state = client.get(base+'/runs/'+run_id).json()
+    assert state['run']['requirements']
+    assert client.post(base+'/runs/'+run_id+'/publish',json={'target':'jira'}).status_code == 409
+    assert client.get(base+'/runs/'+run_id+'/impact').json()['requirement_ids'] == []
+    assert client.put(base+'/settings',json={'integration_mode':'mock'}).status_code == 200
+
+
+def test_selected_test_regeneration_preserves_sibling_case(bench):
+    value, project = bench
+    state = generate(bench,1)
+    first, sibling = state['run']['test_cases']
+    result = value.regenerate(project, state['run']['run_id'], [], [], 'Teacher', [first['id']])
+    assert sibling in result['run']['test_cases']
+    assert len(result['run']['test_cases']) == 2
+
+
+def test_duplicate_publishing_is_blocked_across_runs(bench):
+    value, project = bench
+    first = generate(bench,1)
+    approve_all(bench,first)
+    published = value.publish(project,first['run']['run_id'],'jira','mock')
+    second = generate(bench,1)
+    approve_all(bench,second)
+    assert value.publish(project,second['run']['run_id'],'jira','mock') == published
+
+
+def test_project_rename_delete_and_source_api(client):
+    project = client.post('/projects', json={'name':'Temporary'}).json()['id']
+    base = '/projects/'+project
+    assert client.patch(base, json={'name':'Renamed'}).json()['name'] == 'Renamed'
+    with open('sample_docs/sample_brd.md','rb') as file:
+        client.post(base+'/documents', files={'file':('brd.md',file)})
+    hits = client.post(base+'/search',json={'query':'FR-3','mode':'keyword'}).json()
+    assert hits
+    assert client.get(base+'/sources/'+hits[0]['chunk_id']).status_code == 200
+    assert client.get(base+'/documents/brd.md/versions').json()[0]['version'] == 1
+    assert client.post(base+'/requirements/extract',json={'analyze':False}).json()['requirements']
+    assert client.delete(base).status_code == 200
+    assert client.get(base+'/documents').status_code == 404
+
+
+def test_invalid_edit_links_do_not_modify_persisted_snapshot(bench):
+    value, project = bench
+    state = generate(bench,1)
+    case = state['run']['test_cases'][0]
+    with pytest.raises(ValueError):
+        value.update(project,state['run']['run_id'],'test_cases',case['id'],{'requirement_ids':['bad']},1,'Teacher','')
+    assert value.state(project,state['run']['run_id']) == state
+
+
+def test_offline_agent_evaluation_reports_complete_mapped_coverage(coord):
+    from sdlc.agent_evaluation import evaluate
+    result = evaluate(coord.s)
+    assert result['groundedness_percent'] == result['mapped_criterion_coverage'] == 100
+    assert result['requirement_coverage']['requirements_with_tests'] == 11
+    assert result['semantic_status'] == 'unverified' and result['input_tokens_estimated'] > 0
+
+
+def test_semantic_review_considers_structural_candidates_without_keyword_overlap(bench):
+    value, project = bench
+    state = generate(bench,1)
+    from sdlc.models import RunResult
+    run = RunResult(**state['run'])
+    for case in run.test_cases:
+        case.steps = ['Enroll person']
+        case.expected = 'Enrollment accepted'
+    coord = value.coordinator(project)
+    coord.s.llm_provider = 'openai'
+    class Model:
+        def complete(self, system, prompt, **kwargs):
+            payload = json.JSONDecoder().raw_decode(prompt.split('INPUT_JSON:',1)[1].lstrip())[0]
+            assert payload['tests']
+            return json.dumps({'judgments':[{'test_id':c['id'],'verified':False,'reason':'Not demonstrated'} for c in payload['tests']]})
+    result = QualityReviewAgent(Model(),ShortTermMemory(),coord.long).run(run)
+    assert all(row['status'] == 'gap' for row in result['criteria'])
+
+
+def test_built_react_client_is_served_from_same_origin(client):
+    from pathlib import Path
+    if not (Path(__file__).resolve().parents[1] / 'frontend/dist/index.html').exists():
+        pytest.skip('Run npm build to validate built frontend serving')
+    import re
+    response = client.get('/workbench/')
+    assert response.status_code == 200 and '<title>SDLC Workbench</title>' in response.text
+    for asset in re.findall(r'(?:src|href)="(/workbench/assets/[^"]+)"', response.text):
+        assert client.get(asset).status_code == 200
+
+
+def test_project_feedback_is_isolated(client, coord):
+    project = client.post('/projects',json={'name':'Feedback'}).json()['id']
+    assert client.post('/projects/'+project+'/feedback',json={'text':'Use measurable response-time criteria'}).json() == {'stored':True}
+    from sdlc.workbench_api import service
+    assert service().coordinator(project).long.notes[0]['text'] == 'Use measurable response-time criteria'
+    assert coord.long.notes == []
+
+
+def test_mock_quality_never_claims_verification_for_case_variants(bench):
+    value, project = bench
+    value.coordinator(project).s.llm_provider = 'MOCK'
+    state = generate(bench,1)
+    assert state['semantic_review']['method'] == 'mock_unverified'
+    assert all(row['status']=='not_verified' for row in state['semantic_review']['criteria'])

@@ -124,6 +124,25 @@ class RequirementSource(ValidatedModel):
     page: Annotated[int, Field(strict=True, ge=1)] | None = None
     chunk_id: Text
     evidence: Text
+    version: Annotated[int, Field(strict=True, ge=1)] | None = None
+    content_hash: str | None = None
+    parsed_hash: str | None = None
+    heading_path: list[str] = Field(default_factory=list)
+    sheet: str | None = None
+    cell_range: str | None = None
+    table_id: str | None = None
+    row_start: Index | None = None
+    row_end: Index | None = None
+    line_start: Index | None = None
+    line_end: Index | None = None
+    bbox: list[float] | None = None
+    format: str | None = None
+    paragraph_index: Index | None = None
+    source_part: str | None = None
+    ocr_language: str | None = None
+    parse_method: str | None = None
+    ocr: bool = False
+    source_requirement_ids: list[str] = Field(default_factory=list)
     section_index: Index | None = None
     start_word: Index | None = None
 
@@ -169,6 +188,7 @@ class ProcessingScope(ValidatedModel):
     query: str | None = None
     doc: str | None = None
     doc_type: str | None = None
+    filters: dict = Field(default_factory=dict)
     chunks_processed: Index
     selected_document_chunks: Index
     all_selected_chunks_processed: bool

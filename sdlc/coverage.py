@@ -15,7 +15,7 @@ def _terms(text):
     return set(re.findall(r"[a-z0-9]+", text.lower())) - _GENERIC
 
 
-def validated_test_mappings(stories, cases):
+def validated_test_mappings(stories, cases, lexical_check=True):
     """One shared gate for criterion coverage and requirement-level traceability."""
     by_id = {}
     for raw in stories:
@@ -46,7 +46,7 @@ def validated_test_mappings(stories, cases):
         evidence = _terms(" ".join(case.steps) + " " + case.expected)
         accepted = False
         for i in set(case.covers):
-            if evidence & _terms(story.acceptance_criteria[i]):
+            if not lexical_check or evidence & _terms(story.acceptance_criteria[i]):
                 mappings.append((case, story, i))
                 accepted = True
         if not accepted:

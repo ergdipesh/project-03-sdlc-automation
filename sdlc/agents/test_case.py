@@ -1,13 +1,7 @@
 from ..models import CaseFields, CasesResponse, TestCase, UserStory
 from .base import BaseAgent
 
-INSTR = (
-    "For the stories in INPUT_JSON write manual/functional test cases. Output JSON: "
-    '{"test_cases":[{"story_id":"US-001","title":"...","type":"Positive|Negative|Boundary|Security",'
-    '"preconditions":"...","steps":["..."],"expected":"...","covers":[0],"sources":["S1"]}]}. '
-    "Every acceptance criterion must be covered by >=1 test; add at least one negative/boundary test per story. "
-    "Use 0-based criterion indexes. Steps and expected outcomes must describe the specific criterion."
-)
+from .prompts import TEST_CASE_INSTR as INSTR
 
 
 class TestCaseAgent(BaseAgent):

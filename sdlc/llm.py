@@ -16,7 +16,7 @@ class AnthropicLLM(LLM):
     def __init__(self, model: str):
         import anthropic
 
-        self.client, self.model = anthropic.Anthropic(), model
+        self.client, self.model = anthropic.Anthropic(timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")), max_retries=0), model
 
     def complete(self, system, prompt, max_tokens=4000):
         r = self.client.messages.create(model=self.model, max_tokens=max_tokens, system=system,
@@ -28,7 +28,7 @@ class OpenAILLM(LLM):
     def __init__(self, model: str):
         from openai import OpenAI
 
-        self.client, self.model = OpenAI(), model
+        self.client, self.model = OpenAI(timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")), max_retries=0), model
 
     def complete(self, system, prompt, max_tokens=4000):
         r = self.client.chat.completions.create(
@@ -70,7 +70,12 @@ class MockLLM(LLM):
     def _requirements(self, prompt, payload):
         context = prompt.split("CONTEXT:", 1)[1].split("INPUT_JSON:", 1)[0].strip()
         text = context.split("\n", 1)[1].strip()
-        statements = re.split(r"(?<=[.!?])\s+|(?=\b(?:FR|NFR|BR|CON|REQ|C)-\d+:)", text)
+        statements = []
+        for line in text.splitlines():
+            if line.strip().count("|") >= 2:
+                statements.append(line.strip())
+            else:
+                statements.extend(re.split(r"(?<=[.!?])\s+|(?=\b(?:FR|NFR|BR|CON|REQ|C)-\d+:)", line))
         requirements = []
         section = payload.get("section", "").lower()
         for statement in statements:
@@ -78,13 +83,13 @@ class MockLLM(LLM):
             if not statement or not (_REQ.search(statement) or re.match(r"(?:FR|NFR|BR|CON|REQ|C)-\d+:", statement)):
                 continue
             upper, lower = statement.upper(), statement.lower()
-            if upper.startswith("NFR-"):
+            if re.search(r"\bNFR-", upper):
                 category = "non_functional"
-            elif upper.startswith("BR-"):
+            elif re.search(r"\bBR-", upper):
                 category = "business_rule"
-            elif upper.startswith(("CON-", "C-")):
+            elif re.search(r"\b(?:CON|C)-", upper):
                 category = "constraint"
-            elif upper.startswith("FR-"):
+            elif re.search(r"\bFR-", upper):
                 category = "functional"
             elif "business rule" in section or lower.startswith("only "):
                 category = "business_rule"

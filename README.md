@@ -7,9 +7,11 @@ plain Python agents and the existing local RAG store, API, CLI and Streamlit UI.
 
 ## Architecture
 ```text
-PDF / DOCX / Markdown / Text -> parsing -> chunks + metadata -> embeddings -> local vector store
+PDF / DOCX / Markdown / TXT / Excel -> structured blocks -> requirement-aware chunks
+   optional scanned-page OCR -> compatible embeddings -> atomic versioned local index
                                                                          |
-                query mode: retrieved chunks | document mode: all selected chunks
+                query: BM25 + vector -> RRF -> optional reranker -> budgeted context
+                document mode: all selected active-version chunks, without top-K selection
                                                                          |
 RequirementExtractionAgent -> grounded original requirements -> classification + review findings
                                                                          |
@@ -26,7 +28,7 @@ SharedState and ShortTermMemory are per run; LongTermMemory recalls feedback and
 Key design choices
 - **Traceability:** LLM cites `S1..Sn`; labels are mapped back to chunk ids, hallucinated citations are dropped; stories without a valid source are discarded.
 - **Coverage gate:** every acceptance criterion must be covered by ≥1 test; gaps are fed to the RefinementAgent.
-- **Context control:** retrieved text capped by `context_char_budget`; short-term memory trimmed by size.
+- **Context control:** source context respects token and character budgets; full model prompts reserve output tokens and fail explicitly rather than truncating requirements.
 - **Swappable parts:** LLM (`mock|anthropic|openai`), embeddings (`hashing|sbert`), vector store (tiny interface; swap for Chroma/FAISS/pgvector).
 
 ## Quick start (PowerShell)
@@ -93,9 +95,10 @@ and committed with a same-directory atomic rename. In-memory state changes only 
 that succeeds. Parse, embedding and persistence failures preserve the previous index.
 The in-process lock serializes reads and writes for a single store instance.
 
-Legacy `chunks.json` + `vectors.npy` indexes remain readable. The first successful write
-creates the new snapshot; subsequent reads prefer it, even when it is empty. Legacy files
-are left intact. The local store is intended for **one backend process**; independent CLI
+Legacy `chunks.json` + `vectors.npy` indexes are accepted only if their vectors can be verified
+against the configured encoder. Otherwise run `python cli.py reindex`; dimension alone is not
+proof of compatibility. The first successful write creates the new snapshot; subsequent reads
+prefer it, even when it is empty. Legacy files are left intact. The local store is intended for **one backend process**; independent CLI
 and API writers or multiple API workers are not coordinated. Atomic rename protection
 assumes a local filesystem with atomic replacement semantics. Changing embedding backends
 requires rebuilding the index and long-term-memory embeddings.
@@ -222,8 +225,8 @@ The existing Step 1 preservation and malformed-response safeguards remain in eff
 
 `scope` reports the mode, query/filters, number of processed chunks, number of selected document
 chunks and whether all selected chunks were processed. Processing all chunks does not guarantee
-that the model identified every requirement. Long requirements split across chunk boundaries,
-complex tables, and scanned PDFs remain limitations; there is no OCR.
+that the model identified every requirement. Oversized atomic requirements/table rows fail explicitly instead of being split or dropped.
+Complex PDF layouts remain heuristic; scanned pages require explicitly enabled optional OCR.
 
 `max_stories` remains a total run limit (1-20). It does not truncate extracted requirements.
 Unrepresented requirements remain in the saved result and coverage report with an explanatory
@@ -301,4 +304,406 @@ classification and analysis can vary, and different extracted statement boundari
 ids. Findings are review suggestions, not an exhaustive consistency proof. Lexical mapping coverage
 is not semantic verification or test execution. Live providers/connectors, SBERT model downloads and
 Docker deployment are not exercised. The existing single-process local-storage and unauthenticated
-API limitations still apply. No new dependencies or orchestration frameworks were introduced.
+API limitations still apply. The ingestion upgrade adds openpyxl and pdfplumber; semantic models,
+OCR bindings and exact token accounting remain optional. No new orchestration framework was added.
+
+## Structured ingestion and hybrid retrieval (Step 3)
+
+### Parsing and source structure
+
+| Format | Preserved structure and locations |
+| --- | --- |
+| PDF | Visual text order, heuristic headings, ruled tables, page numbers and bounding boxes through pdfplumber |
+| DOCX | Paragraph/table order within heading sections, heading paths, paragraph indexes, table/row positions and explicit header/footer source parts; page stays null because DOCX has no reliable layout page numbers |
+| Markdown | ATX and setext headings, nested heading paths, tables, fenced code and source line ranges |
+| TXT | Numbered/Markdown-style headings, paragraphs and line ranges; UTF-8/BOM/UTF-16 and explicit CP1252 fallback without silently ignoring undecodable bytes |
+| XLSX / XLSM | Sheet order/names, rows/columns, cell ranges, table headers and formula strings through openpyxl; formulas/macros are not executed |
+
+Excel support does not include the legacy binary `.xls` format. `MAX_EXCEL_CELLS` bounds the
+workbook's populated/formatted grid dimensions; exceeding it raises an error instead of importing
+a partial sheet. Clear unnecessary formatting or increase the configured limit for large sheets.
+`sample_docs/requirements_table.xlsx` is an example with functional requirements, a business rule,
+a non-functional requirement and a technology constraint.
+
+Raster PDF pages with insufficient native text fail explicitly when OCR is disabled. Enable OCR
+per upload or through configuration; empty or failed OCR results fail the entire replacement so
+previous indexed documents remain intact. OCR retains page number, language, method and evidence.
+Blank pages without raster content have no text to index. OCR is not an accuracy guarantee.
+
+```powershell
+# Optional Python OCR bindings; install the Tesseract executable separately on the host.
+uv pip install --python .venv\Scripts\python.exe pytesseract pypdfium2
+python cli.py ingest scanned_brd.pdf --ocr
+```
+
+The server reads `OCR_ENABLED`, `OCR_LANGUAGE` and `OCR_DPI`. Multipart `POST /documents` also
+accepts an `ocr` boolean override, scoped to that upload. The Streamlit upload form supports Excel
+and the same explicit scanned-page OCR choice. A plain Tesseract executable is not bundled in Docker.
+
+### Requirement-aware chunks
+
+The word count is a packing target, not permission to cut a requirement. Explicit FR/NFR/BR/CON/REQ
+statements, multiline continuations, normative business rules and table rows remain whole. Long
+tables are grouped by rows with repeated headers. General background prose can use overlapping
+windows, including short final fragments. Chunking considers the hard character/token budgets
+when packing units. An atomic requirement or table row that cannot fit raises an actionable error;
+it is not silently omitted or cut into incomplete requirements.
+
+Chunks carry heading paths, original `source_requirement_ids`, structural source spans, source word
+maps, line/table/sheet locations, content hashes, and previous/next chunk links. Source maps let
+requirement extraction distinguish repeated table headers and overlapping context from separate
+physical requirement occurrences. Normalized quotes are verified against actual chunk spans while
+stored supporting evidence retains original line breaks. Original requirement ids are separate from
+stable extracted `REQ-...` ids and run-scoped story/criterion/test ids.
+
+Parser changes that alter extracted statement boundaries or canonical table representations can
+change extracted requirement ids. Previously saved runs and archived source chunks remain available;
+no automatic remapping of old requirement ids is attempted.
+
+### Semantic embeddings and compatibility
+
+`EMBEDDING_BACKEND=hashing` remains the zero-download default for offline demonstrations. Hashing
+vectors are lexical features, not learned semantic embeddings. `EMBEDDING_BACKEND=sbert` enables
+local Sentence Transformers sentence embeddings with configurable model, immutable revision and
+batch size. Long inputs are encoded in tokenizer windows and mean-pooled so the embedding does
+not silently drop the end of a long atomic requirement. Heading context is included in embedding
+input without changing source evidence.
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe sentence-transformers
+# Configure EMBEDDING_BACKEND=sbert, SBERT_MODEL and optionally a pinned SBERT_REVISION in .env.
+python cli.py reindex
+```
+
+The active index and long-term feedback memory persist embedding descriptors. Compatibility includes
+backend/model identity, dimensions, normalization, text-input policy, and the resolved semantic model
+commit or local model-file fingerprint. Equal vector dimensions do not establish compatibility.
+Unknown legacy vectors are only adopted after equality against the configured encoder. Mismatches
+fail with an explicit reindex instruction, never an automatic hashing/mock fallback.
+
+`python cli.py reindex` rebuilds active chunk and feedback embeddings while retaining chunk ids,
+original text and archived versions. Stop other index writers first. Index and memory each commit
+atomically; the two files do not form one cross-file transaction. If a rebuild is interrupted, rerun
+it before restarting the API. Model loading may download weights when a semantic backend or
+reranker is explicitly enabled. Pin revisions for reproducible deployments.
+
+The optional integrations follow the [SentenceTransformer API](https://sbert.net/docs/package_reference/sentence_transformer/model.html)
+and [CrossEncoder API](https://sbert.net/docs/package_reference/cross_encoder/model.html).
+
+### Hybrid ranking, thresholds and neighbors
+
+For each query, filters select eligible active-version chunks before ranking:
+
+1. Compute independent vector cosine and BM25 keyword candidate lists. Keyword candidates are
+   not constrained to the vector shortlist. Exact original ids such as `FR-5` remain keyword tokens.
+2. Fuse ranks with `RRF(chunk) = sum(1 / (RRF_K + rank))`. Raw BM25 magnitudes are never treated
+   as comparable to cosine scores. `RETRIEVAL_CANDIDATES` controls the per-channel candidate pool,
+   increased to at least the requested K.
+3. Apply the normalized fused-rank threshold. Optionally run a local cross-encoder and its own
+   score threshold. Optional model failures surface explicitly; no fallback ranking is cached.
+4. Pack whole cited chunks within character/token budgets, deduplicating the same physical source
+   while preserving distinct documents/versions. An oversized ranked hit does not hide smaller later hits.
+5. When requested, append nearby chunks in the same version/document and related section or original
+   requirement. They must satisfy source filters and the remaining budget. They are labeled
+   `is_neighbor=true`, and are supporting context rather than independently thresholded search hits.
+
+`score` is a normalized RRF rank score, not a calibrated probability. For hybrid search, a chunk
+found only in one channel has a lower maximum score than a chunk supported by both. Search responses
+include `scores.vector`, `scores.keyword`, channel ranks, `scores.rrf`, normalized relevance, and
+optional `scores.rerank`. When reranking is enabled, final order follows the reranker score even
+though the top-level `score` remains the RRF-based score. Reranker scores are sigmoid-transformed
+single-logit outputs, not calibrated probabilities. Very long cross-encoder inputs remain subject
+to that model's maximum sequence length; test the chosen model on your documents.
+
+The default retrieval method is `hybrid`; `keyword` and `vector` are available for comparisons.
+`min_score` filters normalized rank relevance, `MIN_VECTOR_SCORE` filters cosine candidates, and
+`MIN_RERANK_SCORE` filters reranked results. Defaults are permissive; tune them on labeled data.
+`include_neighbors` is opt-in so K retains its existing seed-result meaning. Neighbor expansion
+can return more than K chunks while staying within the context budget.
+
+BM25 is derived from committed active chunks at search time, avoiding a separate keyword database
+that could drift after a failed replacement. Complexity is linear in the local corpus; this is not
+a distributed retrieval service.
+
+### Context and complete-document processing
+
+`TOKEN_BACKEND=conservative` counts UTF-8 bytes as a conservative token upper bound. Optional
+`tiktoken` uses the configured `TOKENIZER_ENCODING`; that encoding is not automatically correct for
+every LLM provider. `CONTEXT_TOKEN_BUDGET` and `CONTEXT_CHAR_BUDGET` cap retrieved source context.
+A per-request `token_budget` may lower, but cannot raise, the configured source cap. Full prompts
+are also checked against `LLM_CONTEXT_TOKENS` with `LLM_OUTPUT_TOKENS` reserved for output. Exceeding
+the model limit produces an explicit error rather than truncating original requirements.
+
+**Complete-document mode bypasses ranked retrieval entirely.** It processes every matching active
+chunk from a consistent snapshot, including low-relevance chunks, and never applies top-K, relevance
+thresholds, query deduplication or neighbor selection to that enumeration. Extraction/analysis/story
+calls are batched, and refinement reuses bounded groups. Oversized source units, malformed model
+output or parser/OCR failures are explicit failures; `scope` reports the selected and processed chunk
+counts. Processing all chunks still does not prove that a real model extracted every requirement.
+The existing total `max_stories` cap and requirement-level gap report remain unchanged.
+
+### Versioned source citations and duplicates
+
+Every successful upload creates a new active version for that exact document name. The atomic NPZ
+snapshot commits active chunks, vectors, embedding identity and archived prior chunks together.
+Parsing, embedding, writing, flushing or renaming failures leave the previous version/history intact.
+Original upload binaries are not archived; version history preserves parsed source chunks and metadata.
+Input content is checked for changes during parsing before its content hash is published.
+
+`content_hash` is SHA-256 of source file bytes; `parsed_hash` describes parsed structure/text.
+`duplicate_of` reports matching hashes against active and archived versions. Duplicate uploads remain
+separate traceable sources; the system does not silently discard or merge documents. Identical
+re-uploads also create a version, preserving the previous replacement behavior and source history.
+
+Search and artifact citations preserve document id/name, version/hash, heading/section, page,
+original requirement references, and available line, paragraph, table/row, sheet/cell and bounding-box
+locations. Requirement evidence is retained inside saved run snapshots. Archived chunks can be
+inspected by their exact chunk ids, so an old run citation cannot accidentally resolve to new content.
+
+- `GET /documents/{name}/versions`: list archived and active version summaries.
+- `GET /sources/{chunk_id}`: inspect active or archived text and source metadata.
+- Retrieval/complete processing operate on active versions. A `version` filter restricts active
+  matches; it does not search historical embedding vectors.
+- Deleting a document removes its active and archived source chunks. Existing saved run snapshots
+  retain their own previously generated requirements/evidence, as before.
+
+The local store still supports one backend writer process. An in-process lock covers concurrent
+threads; it does not coordinate independent API workers or simultaneous CLI writers. Version history
+increases snapshot size; no automatic retention policy is applied.
+
+### API, CLI and UI examples
+
+`POST /search`:
+
+```json
+{"query":"FR-5 loan limits","k":3,"mode":"hybrid","min_score":0.0,
+ "requirement_ref":"FR-5","include_neighbors":true,"token_budget":4000,"rerank":false}
+```
+
+Filters include exact document name/id/type, section, PDF page, Excel sheet, active version and
+original requirement reference. The requirement-reference filter selects chunks containing that id,
+so co-located requirements can still be extracted from the returned source context. Query extraction
+and generation accept the same controls under `retrieval_mode` (their existing `mode` remains
+`query` or `document`). `POST /retrieval/evaluate` accepts `{"k":3,"mode":"all"}` and evaluates the
+bundled fixture in an isolated temporary index, leaving uploaded documents untouched.
+
+```powershell
+python cli.py ingest sample_docs/requirements_table.xlsx --type PRD
+python cli.py search "FR-301" --retrieval-mode hybrid --requirement-ref FR-301
+python cli.py search "income proof" --doc sample_brd.md --neighbors --token-budget 4000
+python cli.py extract --mode document --doc requirements_table.xlsx
+python cli.py versions sample_brd.md
+python cli.py evaluate --k 3 --mode all --output evaluation/results.json
+```
+
+The Streamlit search tab exposes retrieval method, thresholds, reranking, neighbor context, source
+filters and sample evaluation. The knowledge-base tab supports Excel/OCR and version inspection.
+Requirement views display version, page, sheet and cell citations. The React workbench described below is now the primary review and publishing interface.
+
+### Configuration reference
+
+See `.env.example` for complete values. Important defaults:
+
+| Setting | Default / meaning |
+| --- | --- |
+| `CHUNK_WORDS`, `CHUNK_OVERLAP` | 160 / 30 words; atomic units may exceed the word target |
+| `EMBEDDING_BACKEND`, `HASHING_DIMENSIONS` | hashing / 4096 |
+| `SBERT_MODEL`, `SBERT_REVISION` | MiniLM model from the existing configuration; immutable resolved revision persisted |
+| `EMBEDDING_BATCH_SIZE` | 32 |
+| `RETRIEVAL_MODE`, `RETRIEVAL_CANDIDATES`, `RRF_K` | hybrid / 40 per channel / 60 |
+| `MIN_RELEVANCE`, `MIN_VECTOR_SCORE` | 0 / 0 |
+| `RERANKER`, `MIN_RERANK_SCORE` | none / 0; optional `cross_encoder` |
+| `NEIGHBOR_RADIUS` | 1; only applied when neighbors are requested |
+| `TOKEN_BACKEND`, `TOKENIZER_ENCODING` | conservative / cl100k_base for optional tiktoken |
+| `CONTEXT_TOKEN_BUDGET`, `CONTEXT_CHAR_BUDGET` | 8000 / 12000 |
+| `LLM_CONTEXT_TOKENS`, `LLM_OUTPUT_TOKENS` | 32768 / 4000; configure for the selected model |
+| `MAX_EXCEL_CELLS` | 1000000; reject oversized grids without truncation |
+| `OCR_ENABLED`, `OCR_LANGUAGE`, `OCR_DPI` | false / eng / 200 |
+
+### Retrieval evaluation results and limits
+
+`evaluation/retrieval_labels.json` contains 14 labeled queries over two small documents. Judgments
+resolve original requirement references to current source chunks, so they survive random ingestion
+revision ids. The fixture includes exact ids, business rules, numeric limits, paraphrases and a
+multi-topic query. It is a classroom diagnostic rather than a production benchmark or held-out study.
+
+Latest local run: hashing embeddings, no reranker, K=3, default configuration.
+
+| Method | Recall@3 | Precision@3 | MRR |
+| --- | ---: | ---: | ---: |
+| Hashing-vector | 0.928571 | 0.333333 | 0.809524 |
+| BM25 keyword | 1.000000 | 0.357143 | 1.000000 |
+| Hybrid RRF | 1.000000 | 0.357143 | 0.964286 |
+
+Hybrid improves over the default hashing-vector baseline here; keyword-only ranks best on this
+small lexical fixture. These results do not establish superiority on new documents or measure the
+optional learned semantic/reranking models. See `evaluation/results.json` for per-query results,
+dataset hash, embedding descriptor and retrieval configuration.
+
+Recall@K is unique relevant chunks retrieved / labeled relevant chunks. Precision@K uses fixed K
+as its denominator, including unfilled slots when fewer than K results are returned. MRR averages
+the reciprocal of the first relevant rank (0 for a miss). Most queries have one relevant chunk,
+so precision at K=3 is naturally near one third. Missing/unresolvable judgments raise errors rather
+than disappearing from averages. Neighbor expansion is disabled during evaluation.
+
+All Step 1/2 regressions remain in the suite. Step 3 adds structured table/heading checks,
+Excel/OCR paths, no-truncation limits, content/version publication failure injection, archived
+citations, model/memory compatibility and reindexing, RRF/BM25, optional-model adapters, token limits,
+source filtering, metric definitions, API/CLI flows and Streamlit retrieval/version/evaluation actions.
+
+Native Tesseract OCR and downloaded SBERT/cross-encoder weights were not exercised end to end;
+optional adapters use deterministic test doubles. PDF reading order, complex/merged/nested tables,
+handwriting and OCR quality still need corpus-specific review. DOCX pagination and OCR table layout
+are not reconstructed. Hashing embeddings are lexical, and mapped artifact coverage remains distinct
+from semantic verification. The API still has no authentication, the local index is single-process,
+version history grows with uploads, and large corpora require further performance work. PostgreSQL,
+Redis were not introduced; the local React workbench is described below.
+
+## Complete local project workbench
+
+The existing ingestion/RAG stack is reused. The primary application now adds isolated projects,
+versioned artifacts, human review, semantic quality review, background jobs and approval-only
+publishing. FastAPI, in-memory NumPy retrieval and local JSON persistence remain the backend.
+No PostgreSQL, pgvector, Redis, Celery, external vector database or cloud deployment is required.
+
+### Launch
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+# Build the lightweight React + TypeScript client (Node/npm required):
+Set-Location frontend
+npm.cmd install
+npm.cmd run build
+Set-Location ..
+.venv\Scripts\python.exe -m uvicorn sdlc.api:app --host 127.0.0.1 --port 8000
+```
+
+Open **http://127.0.0.1:8000/workbench/**. The backend serves the built client from the same origin.
+For UI development, run `npm.cmd run dev` in `frontend` and open the printed `/workbench/` URL; Vite proxies
+API calls to localhost:8000. No frontend state framework or component framework is used.
+Streamlit and legacy API/CLI generation remain available for demonstrations. Direct legacy `/push`
+is intentionally disabled with 409: every publish operation must use the project approval gate.
+
+### Classroom workflow
+
+1. Create a project and upload BRD/PRD documents. Each project has its own index, feedback memory,
+   artifact snapshots, review history, jobs and mock integration records.
+2. Generate a workflow. An empty query processes complete documents. Generation runs in a bounded
+   local worker queue; the UI polls persisted status, stages and progress. Restarted unfinished jobs
+   become interrupted and are not silently re-executed.
+3. Review original requirements, stories, acceptance criteria and test cases. Approving a story also
+   reviews its displayed acceptance criteria. Edit scalar fields/criteria/steps using the editor;
+   server-side Pydantic and reference validation still apply.
+4. Review the requirement traceability matrix, mapped gaps and semantic review. In mock mode,
+   semantic judgments are explicitly **unverified**. With a real configured LLM, the quality agent
+   checks requirement support and test entailment per criterion. These are model-assisted judgments,
+   not mathematical proofs or executed software tests.
+5. Regenerate selected requirements' downstream artifacts, a selected story, or selected test cases.
+   Unselected stories/tests are preserved. Source changes require re-extraction in a new run; an old
+   source snapshot is never silently rewritten to match the new document.
+6. Approve requirements, then stories/criteria, then tests. Publish approved stories to Jira or
+   approved tests to TestRail. Draft/rejected/upstream-unapproved artifacts cannot be published.
+
+Edits and regeneration clear approvals and semantic review conservatively for the whole snapshot.
+Criteria changes remove stale tests for that story. Approval history and previous snapshots remain
+in JSON, with reviewer label, note, time and artifact versions. Optimistic revision checks reject
+stale edits. Original document citations cannot be manually changed through the artifact editor.
+Manual requirement edits retain the logical id/version and preserve the prior source text in history;
+groundedness reporting can decrease when edited text no longer directly matches its supporting quote.
+
+### Projects, persistence and jobs
+
+Project data lives in `DATA_DIR/projects/<project-id>/`:
+
+```text
+project.json                  name and project integration mode
+workspace/index/index.npz     existing versioned document index
+workspace/long_term_memory.json
+workspace/exports/MOCK-*.json  simulated external records
+workspace/runs/*.json          generation snapshots
+artifacts/<run-id>.json        current reviewed snapshot, previous versions, approvals and publish ledger
+jobs/<job-id>.json             durable job status/progress/result/error
+```
+
+Atomic UTF-8 writes use temporary files, flush/fsync and replacement. JSON readers share the same
+in-process lock to avoid Windows rename contention. Project mutations are serialized; document/status
+reads remain available during generation. Two worker threads and an eight-job capacity bound resource
+use. Jobs are local and not a distributed queue. Identifiers cannot escape the project directory.
+Project deletion rejects active jobs, validates the resolved directory and removes only that project.
+One backend process is still required. Reviewer names are audit labels, **not authenticated identities**.
+
+### API overview
+
+- `GET/POST /projects`, `PATCH/DELETE /projects/{id}`: project management.
+- `/projects/{id}/documents`, `/documents/{name}/versions`, `/sources/{chunk_id}`: scoped source management.
+- `POST /projects/{id}/search`, `/requirements/extract`: reuse the existing retrieval/extraction controls.
+- `POST /projects/{id}/jobs`: submit an existing generation request; `GET /jobs` lists progress/results.
+- `GET /projects/{id}/runs` and `/runs/{run}`: workflow and artifact snapshots.
+- `PUT .../runs/{run}/artifacts/{kind}/{artifact}`: validated edit with `payload`, `revision`, `actor`, `comment`.
+- `POST .../runs/{run}/decisions`: `kind`, `artifact_id`, `decision` (approved/rejected/draft), `revision`, `actor`, `comment`.
+- `POST .../runs/{run}/review`: semantic/groundedness quality review of the current snapshot.
+- `POST .../runs/{run}/regenerate`: `requirement_ids`, `story_ids`, `test_case_ids`, `actor`.
+- `GET .../runs/{run}/impact`: changed/deleted source requirements and dependent stories/tests.
+- `POST /projects/{id}/feedback`: persist project-scoped review conventions for future agent runs.
+- `GET/PUT /projects/{id}/settings`: choose mock or real integration mode; secrets remain in backend environment variables.
+- `POST .../runs/{run}/publish`: target jira/testrail and optional explicit mock/real mode.
+- `POST .../runs/{run}/publications/reconcile`: verified external id, or explicit `confirmed_absent`, with actor.
+
+### Real and mock REST integrations
+
+Real Jira uses the [Jira Cloud create-issue REST API](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)
+with Story fields, ADF description, source/requirement references and a workflow label. TestRail uses
+[add_case](https://support.testrail.com/hc/en-us/articles/7077292642580-Cases) with preconditions,
+steps, expected results and story/requirement references. Configure the existing credentials in `.env`.
+The project must support the Story issue type and the configured TestRail section/template fields.
+No live instance is created or contacted by the offline tests; HTTP contracts use mocked transport.
+
+Mock mode uses the same approval/business workflow and writes per-artifact JSON records with stable
+simulated ids. Publish history records destination, content fingerprint, external id and status.
+Repeated identical approved content is deduplicated across runs within a project. Changing the
+configured remote destination changes the publication identity. Publishing is deliberately per item
+so successful earlier items survive a later batch failure.
+
+Intent is saved before each remote call. Timeouts, errors, crashes or lost local acknowledgments can
+leave `pending`/`uncertain` records. Such records block automatic retries: inspect the remote system,
+then reconcile with its actual id, or explicitly confirm absence to permit another attempt. This
+prevents blind duplicate creation but does **not** claim distributed exactly-once delivery. Changed
+artifact content can create a new external artifact; existing remote records are not silently updated.
+
+### Prompts, state, retries and evaluation
+
+Prompts are centralized in `sdlc/agents/prompts.py`. Existing specialized extraction, story/criteria,
+test and refinement agents remain in place; `QualityReviewAgent` adds semantic review. The existing
+shared state, short/long-term memory, structured Pydantic responses, source grounding, conditional
+coverage checks and bounded refinement are retained. Provider failures and malformed schemas receive
+one bounded retry. `LLM_TIMEOUT_SECONDS` configures real SDK calls; SDK-level automatic retries are
+disabled so there is one retry owner.
+
+Workflow metrics record wall-clock latency, call outcomes and input/output token estimates using the
+configured tokenizer. Counts are **local estimates**, not provider billing usage. Quality review
+reports evidence-based requirement groundedness separately from criterion mapping and model-assisted
+semantic judgments. Real-model semantics still need independent human/domain validation.
+
+```powershell
+.venv\Scripts\python.exe cli.py evaluate-agents | Set-Content -Encoding utf8 evaluation/agent_results.json
+.venv\Scripts\python.exe cli.py evaluate --k 3 --mode all --output evaluation/results.json
+.venv\Scripts\python.exe -m pytest -q --basetemp=.pytest-tmp-local
+Set-Location frontend
+npm.cmd run build
+```
+
+The offline agent evaluation uses the actual project generation/review workflow in an isolated
+workspace and reports groundedness, coverage gaps, latency and estimated tokens. Regression tests
+include project isolation, JSON persistence, approval invalidation, source impact, targeted regeneration,
+job completion, no approval bypass, uncertain-publish reconciliation, cross-run deduplication and real
+REST payload contracts using mocked transport.
+
+### Remaining limits
+
+This is an industry-inspired local classroom project, not an authenticated multi-user deployment.
+It has no identity provider, distributed job queue, cross-process file locking or cloud services.
+Approval invalidation is intentionally conservative. Semantic review is model-assisted and mock mode
+never claims semantic verification. Native OCR/downloaded optional models and live Jira/TestRail still
+need environment-specific smoke tests. React is type-checked and production-built; browser interaction
+is not covered by the Python tests. The earlier parsing, corpus-scale and version-retention limitations
+continue to apply. See `IMPLEMENTATION_PROGRESS.md` for the delivered scope and validation commands.

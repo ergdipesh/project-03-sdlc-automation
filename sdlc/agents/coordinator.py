@@ -1,5 +1,7 @@
 """Requirements-first orchestration: source selection, extraction/review, stories, tests and refinement."""
+import hashlib
 import json
+from dataclasses import replace
 import uuid
 
 from ..config import Settings
@@ -10,6 +12,7 @@ from ..models import ProcessingScope, RequirementReport, RunResult
 from ..rag.embeddings import get_embedder
 from ..rag.retriever import Retrieved, Retriever
 from ..rag.vectorstore import VectorStore
+from ..rag.tokens import TokenCounter
 from ..validation import AnalyzeRequest, GenerateRequest, RequirementRequest
 from .base import LLMResponseError
 from .refinement import RefinementAgent
@@ -19,17 +22,17 @@ from .user_story import UserStoryAgent
 
 
 class Coordinator:
-    def __init__(self, settings: Settings | None = None):
+    def __init__(self, settings: Settings | None = None, rebuild_embeddings=False):
         self.s = settings or Settings()
         self.embedder = get_embedder(self.s)
-        self.store = VectorStore(self.s.data_dir / "index", self.embedder)
-        self.retriever = Retriever(self.store, self.s.context_char_budget)
-        self.long = LongTermMemory(self.s.data_dir / "long_term_memory.json", self.embedder)
+        self.store = VectorStore(self.s.data_dir / "index", self.embedder, rebuild=rebuild_embeddings)
+        self.retriever = Retriever(self.store, self.s.context_char_budget, self.s)
+        self.long = LongTermMemory(self.s.data_dir / "long_term_memory.json", self.embedder, self.s, rebuild=rebuild_embeddings)
         self.llm = get_llm(self.s)
         (self.s.data_dir / "runs").mkdir(exist_ok=True)
 
     def extract_requirements(self, query: str | None = None, k: int = 8, filters: dict | None = None,
-                             mode: str = "document", analyze: bool = True) -> RequirementReport:
+                             mode: str = "document", analyze: bool = True, retrieval_options=None) -> RequirementReport:
         filters = filters or {}
         req = RequirementRequest(query=query, k=k, mode=mode, analyze=analyze,
                                  doc=filters.get("doc"), doc_type=filters.get("doc_type"))
@@ -37,7 +40,7 @@ class Coordinator:
         if mode == "document":
             hits = [Retrieved(f"S{i + 1}", chunk, 1.0) for i, chunk in enumerate(selected)]
         else:
-            hits = self.retriever.retrieve(req.query, k=k, filters=filters)
+            hits = self.retriever.retrieve(req.query, k=k, filters=filters, **(retrieval_options or {}))
         if not hits:
             raise ValueError("No relevant documents found. Upload BRD/PRD docs first or broaden the query/filters.")
         if any(len(hit.chunk.text) > self.s.context_char_budget for hit in hits):
@@ -53,7 +56,7 @@ class Coordinator:
         return RequirementReport(
             requirements=requirements, findings=findings, notes=notes, analysis_performed=analyze,
             citations={h.chunk.id: h.ref for h in hits},
-            scope=ProcessingScope(mode=mode, query=req.query, doc=req.doc, doc_type=req.doc_type,
+            scope=ProcessingScope(mode=mode, query=req.query, doc=req.doc, doc_type=req.doc_type, filters=filters,
                                   chunks_processed=len(hits), selected_document_chunks=len(selected),
                                   all_selected_chunks_processed={h.chunk.id for h in hits} == {c.id for c in selected}))
 
@@ -64,11 +67,11 @@ class Coordinator:
         return {"requirements": requirements, "findings": findings, "notes": notes}
 
     def run(self, query: str | None = None, max_stories: int = 8, k: int = 8, filters: dict | None = None,
-            max_refine_rounds: int = 2, mode: str = "query") -> RunResult:
+            max_refine_rounds: int = 2, mode: str = "query", retrieval_options=None) -> RunResult:
         req = GenerateRequest(query=query, max_stories=max_stories, k=k, max_refine_rounds=max_refine_rounds,
                               mode=mode, doc=(filters or {}).get("doc"), doc_type=(filters or {}).get("doc_type"))
         query = req.query or "Complete selected documents"
-        report = self.extract_requirements(req.query, k=k, filters=filters, mode=mode)
+        report = self.extract_requirements(req.query, k=k, filters=filters, mode=mode, retrieval_options=retrieval_options)
         if not report.requirements:
             raise ValueError("No source-grounded requirements were extracted from the selected documents.")
         state, short = SharedState(), ShortTermMemory()
@@ -80,7 +83,7 @@ class Coordinator:
         state["stories"], state["test_cases"] = [], []
         by_id = {r.id: r for r in report.requirements}
         story_groups = []
-        for batch in requirement_batches(report.requirements, self.s.context_char_budget):
+        for batch in requirement_batches(report.requirements, self.s.context_char_budget, us_agent.tokens, self.s.context_token_budget):
             remaining = max_stories - len(state["stories"])
             if remaining <= 0:
                 break
@@ -141,7 +144,7 @@ class Coordinator:
             raise ValueError("Invalid run id")
         return RunResult(**json.loads((self.s.data_dir / "runs" / f"{run_id}.json").read_text(encoding="utf-8")))
 
-    def ingest_file(self, path, doc_type: str = "BRD", name: str | None = None) -> int:
+    def ingest_file(self, path, doc_type: str = "BRD", name: str | None = None, ocr: bool | None = None) -> int:
         from pathlib import Path
 
         from ..ingestion.chunking import chunk_sections
@@ -149,6 +152,17 @@ class Coordinator:
 
         path = Path(path)
         name = name or path.name
-        chunks = chunk_sections(parse_document(path), name, doc_type, self.s.chunk_words, self.s.chunk_overlap)
+        parsing_settings = self.s if ocr is None else replace(self.s, ocr_enabled=ocr)
+        raw_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        sections = parse_document(path, parsing_settings)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != raw_hash:
+            raise ValueError("Document changed while parsing; retry ingestion so citations and content hashes agree")
+        counter = TokenCounter(self.s.token_backend, self.s.tokenizer_encoding)
+        chunks = chunk_sections(sections, name, doc_type, self.s.chunk_words, self.s.chunk_overlap,
+                                counter, self.s.context_token_budget, self.s.context_char_budget)
+        parsed = "\n".join(section.title + "\n" + section.text for section in sections)
+        parsed_hash = hashlib.sha256(parsed.encode("utf-8")).hexdigest()
+        for chunk in chunks:
+            chunk.metadata.update(content_hash=raw_hash, parsed_hash=parsed_hash)
         self.store.replace_doc(name, chunks)
         return len(chunks)

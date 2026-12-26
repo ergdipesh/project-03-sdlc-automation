@@ -23,7 +23,7 @@ class TestRailConnector(Connector):
         for c in run.test_cases:
             body = {"title": c.title, "custom_preconds": c.preconditions,
                     "custom_steps": "\n".join(f"{i}. {s}" for i, s in enumerate(c.steps, 1)),
-                    "custom_expected": c.expected, "refs": c.story_id}
+                    "custom_expected": c.expected, "refs": ",".join([c.story_id] + c.requirement_ids)}
             r = requests.post(f"{self.base}/index.php?/api/v2/add_case/{self.section}", auth=self.auth, json=body, timeout=30)
             r.raise_for_status()
             out.append({"id": c.id, "key": f"C{r.json()['id']}"})

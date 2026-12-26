@@ -1,0 +1,700 @@
+import React, { useEffect, useState, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import "./style.css";
+type Artifact = { id: string; [key: string]: unknown };
+type Project = {
+  id: string;
+  name: string;
+  settings: { integration_mode: string };
+};
+type State = {
+  run: {
+    run_id: string;
+    requirements: Artifact[];
+    stories: Artifact[];
+    test_cases: Artifact[];
+    requirement_coverage: { traceability: unknown[] };
+    coverage: { percent: number };
+    [key: string]: unknown;
+  };
+  revision: number;
+  approvals: Record<string, { action: string }>;
+  versions: Record<string, number>;
+  history: unknown[];
+  publications: Record<string, unknown>[];
+  semantic_review: Record<string, unknown>;
+  metrics: unknown;
+};
+const tabs = [
+  "Documents",
+  "Requirements",
+  "Stories",
+  "Tests",
+  "Traceability",
+  "Approvals",
+  "Integrations",
+  "History",
+  "Settings",
+];
+async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    const value = await response.json();
+    throw Error(
+      typeof value.detail === "string"
+        ? value.detail
+        : JSON.stringify(value.detail),
+    );
+  }
+  return response.json();
+}
+function App() {
+  const [projects, setProjects] = useState<Project[]>([]),
+    [project, setProject] = useState(""),
+    [name, setName] = useState(""),
+    [tab, setTab] = useState("Documents");
+  const [runs, setRuns] = useState<{ run_id: string; query: string }[]>([]),
+    [runId, setRunId] = useState(""),
+    [state, setState] = useState<State | null>(null);
+  const [documents, setDocuments] = useState<Record<string, unknown>>({}),
+    [jobs, setJobs] = useState<
+      {
+        id: string;
+        status: string;
+        stage: string;
+        progress: number;
+        error?: string;
+        run_id?: string;
+      }[]
+    >([]);
+  const [error, setError] = useState(""),
+    [actor, setActor] = useState("Reviewer"),
+    [comment, setComment] = useState(""),
+    [query, setQuery] = useState(""),
+    [maxStories, setMax] = useState(8),
+    [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<Artifact | null>(null),
+    [impact, setImpact] = useState<unknown>(null),
+    [mode, setMode] = useState("mock");
+  const context = useRef("");
+  context.current = project + ":" + runId;
+  const settingsDirty = useRef(false);
+  const submittedJob = useRef<string | null>(null);
+  const [editRevision, setEditRevision] = useState(0);
+  const base = "/projects/" + project,
+    runBase = base + "/runs/" + runId;
+  const kind =
+    tab === "Requirements"
+      ? "requirements"
+      : tab === "Tests"
+        ? "test_cases"
+        : "stories";
+  async function refresh() {
+    if (!project) return;
+    const key = project + ":" + runId;
+    const [d, r, j, p] = await Promise.all([
+      api<Record<string, unknown>>(base + "/documents"),
+      api<typeof runs>(base + "/runs"),
+      api<typeof jobs>(base + "/jobs"),
+      api<Project>(base + "/settings"),
+    ]);
+    if (context.current !== key) return;
+    setDocuments(d);
+    setRuns(r);
+    setJobs(j);
+    if (!settingsDirty.current) setMode(p.settings.integration_mode);
+    const completed = j.find(
+      (job) => job.id === submittedJob.current && job.status === "completed",
+    );
+    const id = completed?.run_id || runId || r.at(-1)?.run_id;
+    if (completed) submittedJob.current = null;
+    if (id) {
+      setRunId(id);
+      const snapshot = await api<State>(base + "/runs/" + id);
+      const changes = await api(base + "/runs/" + id + "/impact");
+      if (context.current === key) {
+        setState(snapshot);
+        setImpact(changes);
+      }
+    }
+  }
+  async function action(fn: () => Promise<unknown>) {
+    setError("");
+    setBusy(true);
+    try {
+      await fn();
+      await refresh();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    api<Project[]>("/projects")
+      .then(setProjects)
+      .catch((e) => setError(String(e)));
+  }, []);
+  useEffect(() => {
+    setState(null);
+    setEditing(null);
+    void refresh().catch((e) => setError(String(e)));
+    const timer = setInterval(
+      () => void refresh().catch((e) => setError(String(e))),
+      2000,
+    );
+    return () => clearInterval(timer);
+  }, [project, runId]);
+  async function create() {
+    await action(async () => {
+      const p = await api<Project>("/projects", "POST", { name });
+      setProjects(await api<Project[]>("/projects"));
+      setRunId("");
+      setProject(p.id);
+    });
+  }
+  async function decide(k: string, a: Artifact, decision: string) {
+    await action(() =>
+      api(runBase + "/decisions", "POST", {
+        kind: k,
+        artifact_id: a.id,
+        decision,
+        revision: state!.revision,
+        actor,
+        comment,
+      }),
+    );
+  }
+  async function upload(file: File) {
+    await action(async () => {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("doc_type", "BRD");
+      const response = await fetch(base + "/documents", {
+        method: "POST",
+        body,
+      });
+      if (!response.ok) throw Error(JSON.stringify(await response.json()));
+    });
+  }
+  function artifacts(k: string) {
+    return (state?.run[k] as Artifact[]) || [];
+  }
+  return (
+    <div className="shell">
+      <aside>
+        <div className="brand">
+          SDLC<span>Requirements to reviewed delivery</span>
+        </div>
+        <label>
+          Project
+          <select
+            value={project}
+            onChange={(e) => {
+              settingsDirty.current = false;
+              submittedJob.current = null;
+              setRunId("");
+              setProject(e.target.value);
+            }}
+          >
+            <option value="">Select project</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="create">
+          <input
+            aria-label="New project name"
+            placeholder="New project name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button disabled={!name.trim() || busy} onClick={() => void create()}>
+            Create
+          </button>
+        </div>
+        <nav>
+          {tabs.map((t) => (
+            <button
+              className={tab === t ? "active" : ""}
+              onClick={() => {
+                setEditing(null);
+                setTab(t);
+              }}
+              key={t}
+            >
+              {t}
+            </button>
+          ))}
+        </nav>
+        <small>Local JSON storage ? Offline mock available</small>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <p className="eyebrow">AI WORKBENCH</p>
+            <h1>{tab}</h1>
+          </div>
+          <label>
+            Workflow snapshot
+            <select value={runId} onChange={(e) => setRunId(e.target.value)}>
+              <option value="">Select run</option>
+              {runs.map((r) => (
+                <option key={r.run_id} value={r.run_id}>
+                  {r.query} ? {r.run_id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </header>
+        {error && (
+          <div role="alert" className="error">
+            {error}
+          </div>
+        )}
+        {!project ? (
+          <section>
+            <h2>Start with a project</h2>
+            <p>
+              Create an isolated workspace, upload your requirements and
+              generate a reviewable workflow.
+            </p>
+          </section>
+        ) : (
+          <>
+            <section className="toolbar">
+              <input
+                aria-label="Generation query"
+                placeholder="Optional query; empty processes complete documents"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <label>
+                Story limit
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  value={maxStories}
+                  onChange={(e) => setMax(Number(e.target.value))}
+                />
+              </label>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void action(() =>
+                    api<{ id: string }>(base + "/jobs", "POST", {
+                      mode: query ? "query" : "document",
+                      ...(query ? { query } : {}),
+                      max_stories: maxStories,
+                      max_refine_rounds: 2,
+                    }).then((job) => {
+                      submittedJob.current = job.id;
+                    }),
+                  )
+                }
+              >
+                Generate workflow
+              </button>
+            </section>
+            {jobs
+              .filter((j) =>
+                ["queued", "running", "failed", "interrupted"].includes(
+                  j.status,
+                ),
+              )
+              .map((j) => (
+                <section key={j.id}>
+                  <strong>
+                    {j.status}: {j.stage}
+                  </strong>
+                  <progress value={j.progress} max="100" />
+                  {j.error && <p>{j.error}</p>}
+                </section>
+              ))}
+            {tab === "Documents" && (
+              <section>
+                <h2>Project knowledge base</h2>
+                <p>
+                  PDF, DOCX, Markdown, TXT and Excel. Uploading the same name
+                  creates a new source version.
+                </p>
+                <input
+                  aria-label="Upload document"
+                  type="file"
+                  accept=".pdf,.docx,.md,.txt,.xlsx,.xlsm"
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) void upload(e.target.files[0]);
+                  }}
+                />
+                {Object.entries(documents).map(([name, details]) => (
+                  <article key={name}>
+                    <h3>{name}</h3>
+                    <pre>{JSON.stringify(details, null, 2)}</pre>
+                    <button
+                      onClick={() =>
+                        void action(() =>
+                          api(
+                            base + "/documents/" + encodeURIComponent(name),
+                            "DELETE",
+                          ),
+                        )
+                      }
+                    >
+                      Delete source and versions
+                    </button>
+                  </article>
+                ))}
+              </section>
+            )}
+            {!state && tab !== "Documents" && (
+              <section>
+                Generate a workflow to review requirements, stories and tests.
+              </section>
+            )}
+            {state && ["Requirements", "Stories", "Tests"].includes(tab) && (
+              <>
+                <div className="stats">
+                  <span>Snapshot revision {state.revision}</span>
+                  <span>
+                    Mapped criterion coverage {state.run.coverage.percent}%
+                  </span>
+                  <span>{artifacts(kind).length} artifacts</span>
+                </div>
+                {artifacts(kind).map((a) => (
+                  <article key={a.id}>
+                    <div className="row">
+                      <h3>{String(a.title || a.text)}</h3>
+                      <span className="badge">
+                        {state.approvals[kind + ":" + a.id]?.action || "draft"}
+                      </span>
+                    </div>
+                    <small>
+                      {a.id} ? version {state.versions[kind + ":" + a.id]}
+                    </small>
+                    {a.i_want !== undefined && (
+                      <p>
+                        As a {String(a.as_a)}, I want {String(a.i_want)}, so
+                        that {String(a.so_that)}.
+                      </p>
+                    )}
+                    {["acceptance_criteria", "steps"].map(
+                      (field) =>
+                        Array.isArray(a[field]) && (
+                          <ol key={field}>
+                            {(a[field] as string[]).map((text, i) => (
+                              <li key={i}>{text}</li>
+                            ))}
+                          </ol>
+                        ),
+                    )}
+                    {a.expected !== undefined && (
+                      <p>Expected: {String(a.expected)}</p>
+                    )}
+                    <details>
+                      <summary>Traceability and supporting evidence</summary>
+                      <pre>
+                        {JSON.stringify(
+                          {
+                            sources: a.sources,
+                            requirements: a.requirement_ids,
+                            criteria: a.criterion_ids,
+                          },
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    </details>
+                    <div className="actions">
+                      <button
+                        onClick={() => {
+                          setEditRevision(state.revision);
+                          setEditing({ ...a });
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button onClick={() => void decide(kind, a, "approved")}>
+                        Approve
+                      </button>
+                      <button onClick={() => void decide(kind, a, "rejected")}>
+                        Reject
+                      </button>
+                      {
+                        <button
+                          onClick={() =>
+                            void action(() =>
+                              api(runBase + "/regenerate", "POST", {
+                                requirement_ids:
+                                  kind === "requirements" ? [a.id] : [],
+                                story_ids: kind === "stories" ? [a.id] : [],
+                                test_case_ids:
+                                  kind === "test_cases" ? [a.id] : [],
+                                actor,
+                              }),
+                            )
+                          }
+                        >
+                          Regenerate selected artifact
+                        </button>
+                      }
+                    </div>
+                  </article>
+                ))}
+              </>
+            )}
+            {editing && (
+              <section className="editor">
+                <h2>Edit artifact</h2>
+                <p>
+                  Saving clears approvals and semantic review. Changing criteria
+                  removes stale tests; regenerate them after editing.
+                </p>
+                {Object.entries(editing)
+                  .filter(
+                    ([key, value]) =>
+                      [
+                        "text",
+                        "title",
+                        "as_a",
+                        "i_want",
+                        "so_that",
+                        "preconditions",
+                        "expected",
+                        "acceptance_criteria",
+                        "steps",
+                      ].includes(key) &&
+                      (typeof value === "string" || Array.isArray(value)),
+                  )
+                  .map(([key, value]) => (
+                    <label key={key}>
+                      {key.replaceAll("_", " ")}
+                      <textarea
+                        value={
+                          Array.isArray(value)
+                            ? value.join("\n")
+                            : String(value)
+                        }
+                        onChange={(e) =>
+                          setEditing({
+                            ...editing,
+                            [key]: Array.isArray(value)
+                              ? e.target.value.split("\n").filter(Boolean)
+                              : e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void action(async () => {
+                      await api(
+                        runBase + "/artifacts/" + kind + "/" + editing.id,
+                        "PUT",
+                        {
+                          payload: editing,
+                          revision: editRevision,
+                          actor,
+                          comment,
+                        },
+                      );
+                      setEditing(null);
+                    })
+                  }
+                >
+                  Save draft
+                </button>
+                <button onClick={() => setEditing(null)}>Cancel</button>
+              </section>
+            )}
+            {state && tab === "Traceability" && (
+              <>
+                <section>
+                  <h2>Requirement coverage and gaps</h2>
+                  <pre>
+                    {JSON.stringify(state.run.requirement_coverage, null, 2)}
+                  </pre>
+                </section>
+                <section>
+                  <h2>Semantic quality review</h2>
+                  <p>
+                    Mock mode marks semantic entailment as unverified. Real
+                    model judgments still require human review.
+                  </p>
+                  <button
+                    onClick={() =>
+                      void action(() => api(runBase + "/review", "POST"))
+                    }
+                  >
+                    Review current snapshot
+                  </button>
+                  <pre>{JSON.stringify(state.semantic_review, null, 2)}</pre>
+                </section>
+                <section>
+                  <h2>Source change impact</h2>
+                  <pre>{JSON.stringify(impact, null, 2)}</pre>
+                </section>
+              </>
+            )}
+            {state && tab === "Approvals" && (
+              <section>
+                <h2>Review queue</h2>
+                <label>
+                  Reviewer
+                  <input
+                    value={actor}
+                    onChange={(e) => setActor(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Review note
+                  <textarea
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                  />
+                </label>
+                {["requirements", "stories", "test_cases"].flatMap((k) =>
+                  artifacts(k).map((a) => (
+                    <article key={k + a.id}>
+                      <strong>
+                        {k}: {String(a.title || a.text)}
+                      </strong>
+                      <p>
+                        {state.approvals[k + ":" + a.id]?.action || "draft"}
+                      </p>
+                      <button onClick={() => void decide(k, a, "approved")}>
+                        Approve current version
+                      </button>
+                      <button onClick={() => void decide(k, a, "rejected")}>
+                        Reject
+                      </button>
+                    </article>
+                  )),
+                )}
+              </section>
+            )}
+            {state && tab === "Integrations" && (
+              <section>
+                <h2>Publish approved artifacts</h2>
+                <p>
+                  Mode: {mode}. Upstream requirements and stories must also be
+                  approved. Credentials remain on the backend.
+                </p>
+                {["jira", "testrail"].map((target) => (
+                  <button
+                    key={target}
+                    disabled={busy}
+                    onClick={() =>
+                      void action(() =>
+                        api(runBase + "/publish", "POST", { target }),
+                      )
+                    }
+                  >
+                    Publish to {target}
+                  </button>
+                ))}
+                {state.publications.map((p, i) => (
+                  <article key={i}>
+                    <pre>{JSON.stringify(p, null, 2)}</pre>
+                    {p.status !== "published" && p.status !== "failed" && (
+                      <button
+                        onClick={() => {
+                          const external_id = window.prompt(
+                            "Verified remote ID, or ABSENT after checking the remote system",
+                          );
+                          if (external_id)
+                            void action(() =>
+                              api(runBase + "/publications/reconcile", "POST", {
+                                key: p.key,
+                                actor,
+                                ...(external_id === "ABSENT"
+                                  ? { confirmed_absent: true }
+                                  : { external_id }),
+                              }),
+                            );
+                        }}
+                      >
+                        Reconcile outcome
+                      </button>
+                    )}
+                  </article>
+                ))}
+              </section>
+            )}
+            {state && tab === "History" && (
+              <section>
+                <h2>Workflow metrics</h2>
+                <pre>{JSON.stringify(state.metrics, null, 2)}</pre>
+                <h2>Approval and artifact history</h2>
+                {state.history.map((event, i) => (
+                  <details key={i}>
+                    <summary>
+                      Event {i + 1}:{" "}
+                      {String((event as Record<string, unknown>).action)}
+                    </summary>
+                    <pre>{JSON.stringify(event, null, 2)}</pre>
+                  </details>
+                ))}
+              </section>
+            )}
+            {tab === "Settings" && (
+              <section>
+                <h2>Project settings</h2>
+                <label>
+                  Integration mode
+                  <select
+                    value={mode}
+                    onChange={(e) => {
+                      settingsDirty.current = true;
+                      setMode(e.target.value);
+                    }}
+                  >
+                    <option value="mock">Mock ? local records</option>
+                    <option value="real">
+                      Real ? configured REST services
+                    </option>
+                  </select>
+                </label>
+                <button
+                  onClick={() =>
+                    void action(async () => {
+                      await api(base + "/settings", "PUT", {
+                        integration_mode: mode,
+                      });
+                      settingsDirty.current = false;
+                    })
+                  }
+                >
+                  Save settings
+                </button>
+                <p>
+                  LLM, embeddings, OCR and API credentials are configured on the
+                  backend through .env. This local teaching application has no
+                  authentication; reviewer names are audit labels.
+                </p>
+              </section>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

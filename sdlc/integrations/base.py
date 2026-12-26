@@ -25,15 +25,24 @@ class MockConnector(Connector):
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=True)
 
+    def _push(self, run, kind):
+        from ..persistence import write_json
+        items = getattr(run, kind)
+        output = []
+        for artifact in items:
+            import hashlib
+            digest = hashlib.sha256(artifact.model_dump_json().encode()).hexdigest()
+            key = "MOCK-" + digest[:16].upper()
+            write_json(self.out / (key + ".json"), {"key": key, "run_id": run.run_id, "kind": kind,
+                                                      "artifact": artifact.model_dump()})
+            output.append({"id": artifact.id, "key": key})
+        return output
+
     def push_stories(self, run):
-        items = [{"key": f"MOCK-{s.id}", **s.model_dump()} for s in run.stories]
-        (self.out / f"{run.run_id}_stories.json").write_text(json.dumps(items, indent=2))
-        return [{"id": i["id"], "key": i["key"]} for i in items]
+        return self._push(run, "stories")
 
     def push_test_cases(self, run):
-        items = [{"key": f"MOCK-{c.id}", **c.model_dump()} for c in run.test_cases]
-        (self.out / f"{run.run_id}_test_cases.json").write_text(json.dumps(items, indent=2))
-        return [{"id": i["id"], "key": i["key"]} for i in items]
+        return self._push(run, "test_cases")
 
 
 def to_csv(rows: list[dict]) -> str:

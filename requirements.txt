@@ -16,3 +16,9 @@ anthropic>=0.40
 # optional, better embeddings (set EMBEDDING_BACKEND=sbert)
 # sentence-transformers>=3.0
 pandas>=2.0
+
+openpyxl>=3.1
+pdfplumber>=0.11
+# Optional: sentence-transformers>=3.0 (semantic embeddings / reranking)
+# Optional OCR: pytesseract>=0.3.13 and pypdfium2>=4.30, plus the Tesseract executable
+# Optional exact token accounting: tiktoken>=0.7

@@ -15,7 +15,8 @@ from .ingestion.chunking import document_id
 from .integrations.base import to_csv
 from .integrations.factory import get_connector
 from .models import RequirementAnalysisReport, RequirementReport, Text
-from .validation import AnalyzeRequest, DocType, GenerateRequest, RequirementRequest, SearchRequest
+from .validation import (AnalyzeRequest, DocType, GenerateRequest, Limit, RequirementRequest, SearchRequest,
+                         metadata_filters, retrieval_options)
 
 app = FastAPI(title="AI SDLC Automation", version="1.0")
 coord = Coordinator()
@@ -31,6 +32,11 @@ class PushReq(BaseModel):
     target: Literal["mock", "jira", "testrail"] = "mock"  # mock | jira | testrail
 
 
+class EvaluateReq(BaseModel):
+    k: Limit = 3
+    mode: Literal["all", "hybrid", "vector", "keyword"] = "all"
+
+
 class FeedbackReq(BaseModel):
     text: Text
 
@@ -40,24 +46,27 @@ AnalyzeReq = AnalyzeRequest
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "llm": coord.s.llm_provider, "embeddings": coord.s.embedding_backend}
+    return {"status": "ok", "llm": coord.s.llm_provider, "embeddings": coord.s.embedding_backend,
+            "embedding_signature": coord.embedder.signature, "retrieval_mode": coord.s.retrieval_mode,
+            "reranker": coord.s.reranker, "token_backend": coord.s.token_backend,
+            "context_token_budget": coord.s.context_token_budget, "ocr_enabled": coord.s.ocr_enabled}
 
 
 @app.post("/documents")
-def upload(file: UploadFile = File(...), doc_type: DocType = Form("BRD")):
+def upload(file: UploadFile = File(...), doc_type: DocType = Form("BRD"), ocr: bool | None = Form(None)):
     if not file.filename or not file.filename.strip():
         raise HTTPException(400, "A document filename is required")
     suffix = Path(file.filename).suffix
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         shutil.copyfileobj(file.file, tmp)
     try:
-        n = coord.ingest_file(tmp.name, doc_type, name=file.filename)
+        n = coord.ingest_file(tmp.name, doc_type, name=file.filename, ocr=ocr)
     except ValueError as e:
         raise HTTPException(400, str(e))
     finally:
         Path(tmp.name).unlink(missing_ok=True)
     return {"doc": file.filename, "doc_type": doc_type, "chunks": n,
-            "doc_id": document_id(file.filename)}
+            "doc_id": document_id(file.filename), "details": coord.store.docs().get(file.filename, {})}
 
 
 @app.get("/documents")
@@ -70,18 +79,46 @@ def delete_doc(name: str):
     return {"removed_chunks": coord.store.delete_doc(name)}
 
 
+@app.get("/documents/{name}/versions")
+def document_versions(name: str):
+    versions = coord.store.versions(name)
+    if not versions:
+        raise HTTPException(404, "document not found")
+    return versions
+
+
+@app.get("/sources/{chunk_id}")
+def get_source(chunk_id: str):
+    chunk = coord.store.get_chunk(chunk_id)
+    if chunk is None:
+        raise HTTPException(404, "source chunk not found")
+    return {"chunk_id": chunk.id, "text": chunk.text, "metadata": chunk.metadata}
+
+
 @app.post("/search")
 def search(req: SearchReq):
-    filters = {k: v for k, v in (("doc", req.doc), ("doc_type", req.doc_type)) if v}
-    return [{"score": round(h.score, 3), "text": h.chunk.text, **h.ref}
-            for h in coord.retriever.retrieve(req.query, k=req.k, filters=filters)]
+    try:
+        hits = coord.retriever.retrieve(req.query, k=req.k, filters=metadata_filters(req), **retrieval_options(req))
+        return [{"score": round(hit.score, 6), "scores": hit.scores, "is_neighbor": hit.is_neighbor,
+                 "text": hit.chunk.text, **hit.ref} for hit in hits]
+    except ValueError as error:
+        raise HTTPException(422, str(error))
+
+
+@app.post("/retrieval/evaluate")
+def evaluate_retrieval(req: EvaluateReq):
+    from .rag.evaluation import evaluate_fixture
+    try:
+        return evaluate_fixture(coord.s, req.k, req.mode)
+    except ValueError as error:
+        raise HTTPException(422, str(error))
 
 
 @app.post("/requirements/extract", response_model=RequirementReport)
 def extract_requirements(req: RequirementRequest):
-    filters = {key: value for key, value in (("doc", req.doc), ("doc_type", req.doc_type)) if value}
+    filters = metadata_filters(req)
     try:
-        return coord.extract_requirements(req.query, req.k, filters, req.mode, req.analyze)
+        return coord.extract_requirements(req.query, req.k, filters, req.mode, req.analyze, retrieval_options(req))
     except ValueError as e:
         raise HTTPException(422, str(e))
     except LLMResponseError as e:
@@ -101,8 +138,9 @@ def analyze_requirements(req: AnalyzeReq):
 @app.post("/generate")
 def generate(req: GenerateReq):
     try:
-        filters = {key: value for key, value in (("doc", req.doc), ("doc_type", req.doc_type)) if value}
-        return coord.run(req.query, req.max_stories, req.k, filters, req.max_refine_rounds, mode=req.mode)
+        filters = metadata_filters(req)
+        return coord.run(req.query, req.max_stories, req.k, filters, req.max_refine_rounds, mode=req.mode,
+                         retrieval_options=retrieval_options(req))
     except ValueError as e:
         raise HTTPException(422, str(e))
     except LLMResponseError as e:
@@ -141,23 +179,20 @@ def export_csv(run_id: RunId, kind: str):
 
 @app.post("/push")
 def push(req: PushReq):
-    run = get_run(req.run_id)
-    out = {}
-    try:
-        # Construct only the connector requested by the caller.
-        connector = get_connector(req.target, coord.s)
-        if req.target != "testrail":
-            out["stories"] = connector.push_stories(run)
-        if req.target != "jira":
-            out["test_cases"] = connector.push_test_cases(run)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except Exception as e:  # surface connector errors to the caller
-        raise HTTPException(502, f"{type(e).__name__}: {e}")
-    return out
+    raise HTTPException(409, "Direct publishing is disabled. Use project artifact review and approved publishing.")
 
 
 @app.post("/feedback")
 def feedback(req: FeedbackReq):
     coord.long.remember(req.text, kind="feedback")
     return {"stored": True}
+
+
+from .workbench_api import router as workbench_router
+app.include_router(workbench_router)
+
+# Optional built React client; API endpoints remain registered before the static mount.
+from fastapi.staticfiles import StaticFiles
+_frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+if _frontend.exists():
+    app.mount("/workbench", StaticFiles(directory=_frontend, html=True), name="workbench")
