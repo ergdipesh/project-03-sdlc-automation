@@ -1,0 +1,17 @@
+pydantic>=2.5
+numpy>=1.26
+scikit-learn>=1.4
+pypdf>=4.0
+python-docx>=1.1
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+streamlit>=1.32
+requests>=2.31
+pytest>=8.0
+# pick one LLM provider (or use LLM_PROVIDER=mock for offline demo)
+anthropic>=0.40
+# openai>=1.40
+# optional, better embeddings (set EMBEDDING_BACKEND=sbert)
+# sentence-transformers>=3.0
+pandas>=2.0
