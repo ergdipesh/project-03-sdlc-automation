@@ -47,7 +47,6 @@ jobs:
             sdlc/**/*.py
             frontend/dist/
             requirements.txt
-            app_streamlit.py
             cli.py
             sample_docs/
             sample_app/

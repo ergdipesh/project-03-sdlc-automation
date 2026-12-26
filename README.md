@@ -31,34 +31,24 @@ npm.cmd --prefix frontend run build
 
 ### 2. Run the API and workbench
 
-Terminal 1:
-
 ```powershell
 .venv\Scripts\python.exe -m uvicorn sdlc.api:app --host 127.0.0.1 --port 8000
 ```
 
-Terminal 2:
-
-```powershell
-$env:API_URL = "http://127.0.0.1:8000"
-.venv\Scripts\python.exe -m streamlit run app_streamlit.py --server.port 8501 --server.address 127.0.0.1
-```
-
 Open:
 
-- Workbench UI: http://127.0.0.1:8501
 - API documentation: http://127.0.0.1:8000/docs
 - React workbench: http://127.0.0.1:8000/
 - React workbench alias: http://127.0.0.1:8000/workbench/
 
 ### Classroom sign-in
 
-Create your account in React or Streamlit. No login settings are needed in `.env`.
+Create your account in the React workbench. No login settings are needed in `.env`.
 Mock mode works offline. For live generation set `LLM_PROVIDER=anthropic` with
 `ANTHROPIC_API_KEY`, or `LLM_PROVIDER=openai` with `OPENAI_API_KEY` and the optional OpenAI SDK.
 Keep the server on localhost and change the public defaults before sharing access.
 
-Choose **Sign up** on either login screen to create an account and sign in immediately.
+Choose **Sign up** to create an account and sign in immediately.
 Use 3–32 letters, digits, dots, underscores or hyphens for the username and an
 8–128 character password. Confirm the password in the UI. The API accepts
 `POST /auth/signup` with `username` and `password` and returns a bearer token.
@@ -76,7 +66,7 @@ Copy the returned `access_token` into Swagger's **Authorize** dialog or send
 Health, documentation, login and frontend assets remain public.
 
 React keeps its JWT in tab session storage and checks the current user on reload.
-Streamlit uses its own session. Tokens expire after 60 minutes.
+Tokens expire after 60 minutes.
 Use one backend process. The signing key and logout revocations live in memory,
 so restarting the API signs everyone out.
 
@@ -152,7 +142,8 @@ run is generated. Editing a snapshot increments its revision and clears stale ap
 docker compose up --build
 ```
 
-Docker exposes the API on port 8000 and the Streamlit UI on port 8501.
+Docker builds the React workbench and serves it alongside the API on port 8000.
+Open http://127.0.0.1:8000/workbench/.
 
 ## Mock versus real integrations
 
@@ -208,7 +199,7 @@ npm.cmd run build
 Upload BRD/PRD/Test documents and extract **original requirements + review findings** before
 creating **User Stories + Acceptance Criteria + Test Cases**. Requirements retain stable ids,
 source document/section/page/chunk metadata, and supporting evidence. The implementation uses
-plain Python agents and the existing local RAG store, API, CLI and Streamlit UI.
+plain Python agents, a local RAG store, FastAPI, a CLI and the React workbench.
 
 ## Architecture
 ```text
@@ -251,11 +242,9 @@ python cli.py generate --mode document --doc sample_brd.md --max-stories 20
 pytest -q --basetemp=.pytest-tmp-local
 
 uvicorn sdlc.api:app --reload    # API docs: http://localhost:8000/docs
-# In a second terminal with the same environment:
-streamlit run app_streamlit.py  # UI: http://localhost:8501
 ```
 
-Docker remains available with `docker compose up --build` (API :8000, UI :8501).
+Docker Compose builds and serves the API and React workbench together on port 8000.
 For SBERT retrieval, install `sentence-transformers` into the same environment and set
 `EMBEDDING_BACKEND=sbert`; rebuild existing indexes when changing embedding backends.
 
@@ -267,7 +256,7 @@ For SBERT retrieval, install `sentence-transformers` into the same environment a
 
 ## Layout
 `sdlc/ingestion` parsing+chunking · `sdlc/rag` embeddings, store, retriever · `sdlc/agents` agents+coordinator ·
-`sdlc/memory.py` · `sdlc/integrations` · `sdlc/api.py` · `app_streamlit.py` · `cli.py` · `tests/`
+`sdlc/memory.py` · `sdlc/integrations` · `sdlc/api.py` · `frontend/` · `cli.py` · `tests/`
 
 ## Core correctness rules
 
@@ -483,7 +472,7 @@ The existing run endpoint returns all new artifacts. CSV export kinds now includ
 `findings` and `traceability` alongside `stories` and `test_cases`. Existing saved runs without the
 new fields remain readable with empty requirement artifacts.
 
-### CLI and Streamlit examples
+### CLI examples
 
 ```powershell
 python cli.py ingest sample_docs/requirements_review.md --type PRD
@@ -493,17 +482,12 @@ python cli.py extract "guest checkout" --mode query --k 2 --no-analyze
 python cli.py generate --mode document --doc requirements_review.md --max-stories 20
 ```
 
-The Streamlit **Requirements** tab supports extraction, evidence inspection, review findings,
-re-analysis and JSON download. **Generate** supports query or complete-document scope and displays
-requirement coverage, traceability, original requirements and linked stories/tests. **Export / Push**
-retains existing connectors and includes the new CSV exports.
-
 ### Verification and remaining limits
 
 The automated suite includes Step 1 regressions, all supported parser formats, stable ids,
 source grounding, overlap vs repeated occurrences, cross-batch findings, immutable originals,
 many-to-many traceability, requirement coverage gaps, batched refinement, saved-run compatibility,
-API and CLI flows, and a Streamlit interaction test against the offline API client.
+and offline API and CLI flows.
 
 Mock results demonstrate the workflow rather than business-analysis quality. Real-model extraction,
 classification and analysis can vary, and different extracted statement boundaries produce different
@@ -543,8 +527,8 @@ python cli.py ingest scanned_brd.pdf --ocr
 ```
 
 The server reads `OCR_ENABLED`, `OCR_LANGUAGE` and `OCR_DPI`. Multipart `POST /documents` also
-accepts an `ocr` boolean override, scoped to that upload. The Streamlit upload form supports Excel
-and the same explicit scanned-page OCR choice. A plain Tesseract executable is not bundled in Docker.
+accepts an `ocr` boolean override, scoped to that upload. The same endpoint accepts Excel files.
+A plain Tesseract executable is not bundled in Docker.
 
 ### Requirement-aware chunks
 
@@ -702,9 +686,8 @@ python cli.py versions sample_brd.md
 python cli.py evaluate --k 3 --mode all --output evaluation/results.json
 ```
 
-The Streamlit search tab exposes retrieval method, thresholds, reranking, neighbor context, source
-filters and sample evaluation. The knowledge-base tab supports Excel/OCR and version inspection.
-Requirement views display version, page, sheet and cell citations. The React workbench described below is now the primary review and publishing interface.
+The API and CLI expose retrieval method, thresholds, reranking, neighbor context, source filters,
+document versions and sample evaluation. Requirement citations retain version, page, sheet and cell details.
 
 ### Configuration reference
 
@@ -755,7 +738,7 @@ than disappearing from averages. Neighbor expansion is disabled during evaluatio
 All Step 1/2 regressions remain in the suite. Step 3 adds structured table/heading checks,
 Excel/OCR paths, no-truncation limits, content/version publication failure injection, archived
 citations, model/memory compatibility and reindexing, RRF/BM25, optional-model adapters, token limits,
-source filtering, metric definitions, API/CLI flows and Streamlit retrieval/version/evaluation actions.
+source filtering, metric definitions, and API/CLI retrieval, version and evaluation flows.
 
 Native Tesseract OCR and downloaded SBERT/cross-encoder weights were not exercised end to end;
 optional adapters use deterministic test doubles. PDF reading order, complex/merged/nested tables,
@@ -787,7 +770,7 @@ Set-Location ..
 Open **http://127.0.0.1:8000/workbench/**. The backend serves the built client from the same origin.
 For UI development, run `npm.cmd run dev` in `frontend` and open the printed `/workbench/` URL; Vite proxies
 API calls to localhost:8000. No frontend state framework or component framework is used.
-Streamlit and legacy API/CLI generation remain available for demonstrations. Direct legacy `/push`
+Legacy API and CLI generation remain available. Direct legacy `/push`
 is intentionally disabled with 409: every publish operation must use the project approval gate.
 
 ### Classroom workflow

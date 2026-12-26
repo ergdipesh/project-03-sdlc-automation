@@ -11,7 +11,7 @@ Implemented sequentially on top of the existing ingestion/RAG pipeline:
 - [x] Traceability matrix, requirement/criterion gaps, targeted regeneration and source change impact.
 - [x] Approval-only real/mock publishing, durable intent, cross-run deduplication and manual uncertainty reconciliation.
 - [x] Separate project-scoped local mock Jira and mock TestRail JSON stores; generic mock connector retained.
-- [x] React/TypeScript workbench and same-origin FastAPI static serving; Streamlit retained.
+- [x] React/TypeScript workbench and same-origin FastAPI static serving.
 - [x] Offline end-to-end project workflow and mocked Jira/TestRail REST contract tests.
 - [x] README, environment configuration and offline agent evaluation command.
 
