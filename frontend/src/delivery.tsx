@@ -1,15 +1,28 @@
 import React, { useEffect, useState } from "react";
 
 type Api = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
-type Bundle = {
-  id: string;
-  design: { architecture: string };
-  requirements: string[];
-  review_mode: string;
-  review: { findings: string[] };
-  files: Record<string, string>;
-  test: { passed: boolean; output: string } | null;
-  pull_request: { url: string; number: number } | null;
+const deliveryStages = [
+  ["design", "Technical design"],
+  ["development", "Development"],
+  ["review", "Code review"],
+  ["tests", "Test automation"],
+] as const;
+type Stage = typeof deliveryStages[number][0];
+type Entry = {
+  artifact: Record<string, unknown> & { files?: Record<string, string> };
+  mode: string;
+  status: string;
+  diffs?: Record<string, string>;
+  repository?: Record<string, string>;
+  traceability?: { criterion_id: string; requirement_ids: string[]; scenario: string; test: string }[];
+  result?: { status: string; output: string; passed: boolean; unreported_tests?: string[];
+    outcomes?: Record<string, string> };
+};
+type Workflow = {
+  revision: number;
+  blockers: string[];
+  stages: Partial<Record<Stage, Entry>>;
+  publications: { number: number; mode: string; status: string; draft: boolean; branch: string; url?: string }[];
 };
 type Incident = {
   id: string;
@@ -47,33 +60,95 @@ function usePanel<T>(api: Api, path: string) {
 }
 
 export function Delivery({ api, path }: { api: Api; path: string }) {
-  const { data: bundle, busy, error, submit } = usePanel<Bundle>(api, path);
+  const { data, busy, error, submit } = usePanel<Workflow>(api, path);
+  const [mode, setMode] = useState("mock");
+  const [editing, setEditing] = useState<Stage | null>(null);
+  const [draft, setDraft] = useState("");
+  const [editError, setEditError] = useState("");
+  const blocked = !data || data.blockers.length > 0;
+  const readyToPublish = !blocked && deliveryStages.every(([stage]) => data.stages[stage]?.status === "approved");
+  async function update(stage: Stage, action: string, artifact?: unknown) {
+    if (data && await submit(path, "POST", { stage, action, revision: data.revision, artifact })) {
+      setEditing(null);
+    }
+  }
+
   return <section aria-busy={busy}>
-    <h2>Python intake prototype</h2>
-    <p>Approve the selected run’s requirements before generating. Review the design and code before opening a draft PR.</p>
+    <h2>Delivery</h2>
+    <p>Approve requirements and stories in Approvals, then work through each stage below.</p>
+    {data?.blockers.map((blocker) => <p key={blocker}>{blocker}</p>)}
     {error && <p role="alert" className="error">{error}</p>}
-    <div className="actions">
-      <button disabled={busy} onClick={() => void submit(path, "POST")}>Generate bundle</button>
-      <button disabled={busy || !bundle} onClick={() => bundle &&
-        void submit(path + "/tests", "POST", { bundle_id: bundle.id })}>Run tests</button>
-      <button disabled={busy || !bundle?.test?.passed || !!bundle.pull_request} onClick={() => bundle &&
-        window.confirm("Send the tested prototype to the configured GitHub repository and open a draft PR?") &&
-        void submit(path + "/pull-request", "POST", { bundle_id: bundle.id })}>Open GitHub draft PR</button>
-    </div>
-    {bundle && <>
-      <h3>Architecture</h3>
-      <p>{bundle.design.architecture}</p>
-      <p>Source requirements: {bundle.requirements.join(", ")}</p>
-      <h3>Code review ({bundle.review_mode})</h3>
-      {bundle.review.findings.length ? <ul>{bundle.review.findings.map((finding, index) =>
-        <li key={index}>{finding}</li>)}</ul> : <p>No findings returned.</p>}
-      {Object.entries(bundle.files).map(([name, code]) =>
-        <details key={name}><summary>{name}</summary><pre>{code}</pre></details>)}
-      {bundle.test && <details open><summary>{bundle.test.passed ? "Tests passed" : "Tests failed"}</summary>
-        <pre>{bundle.test.output}</pre></details>}
-      {bundle.pull_request && <p><a href={bundle.pull_request.url} target="_blank" rel="noreferrer">
-        View draft PR #{bundle.pull_request.number}</a></p>}
-    </>}
+    {deliveryStages.map(([stage, label], index) => {
+      const entry = data?.stages[stage];
+      const enabled = !blocked && !busy && deliveryStages.slice(0, index)
+        .every(([prior]) => data?.stages[prior]?.status === "approved");
+      return <article key={stage}>
+        <h3>{label}</h3>
+        <p>{entry ? entry.status + " · " + entry.mode : "Waiting for generation"}</p>
+        <div className="actions">
+          <button disabled={!enabled} onClick={() => void update(stage, "generate")}>
+            {entry ? "Regenerate" : "Generate"}</button>
+          {entry && <>
+            <button disabled={!enabled} onClick={() => {
+              setEditing(stage);
+              setDraft(JSON.stringify(entry.artifact, null, 2));
+              setEditError("");
+            }}>Edit</button>
+            <button disabled={!enabled || entry.status === "approved" ||
+              (stage === "tests" && !entry.result?.passed)}
+              onClick={() => void update(stage, "approve")}>Approve</button>
+            <button disabled={!enabled || entry.status === "rejected"}
+              onClick={() => void update(stage, "reject")}>Reject</button>
+            {stage === "tests" && <button disabled={!enabled}
+              onClick={() => void update(stage, "execute")}>Run isolated tests</button>}
+          </>}
+        </div>
+        {editing === stage && <form onSubmit={(event) => {
+          event.preventDefault();
+          let artifact: unknown;
+          try { artifact = JSON.parse(draft); }
+          catch { setEditError("Enter valid JSON."); return; }
+          setEditError("");
+          void update(stage, "edit", artifact);
+        }}>
+          <label>Artifact JSON<textarea rows={12} value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
+          {editError && <p role="alert">{editError}</p>}
+          <button disabled={!enabled}>Save draft</button>
+          <button type="button" onClick={() => setEditing(null)}>Cancel</button>
+        </form>}
+        {typeof entry?.artifact.architecture === "string" && <p>{entry.artifact.architecture}</p>}
+        {Array.isArray(entry?.artifact.findings) && <ul>{entry.artifact.findings.map((finding, index) =>
+          <li key={index}>{String(finding)}</li>)}</ul>}
+        {Object.entries(entry?.repository ?? {}).map(([name, text]) =>
+          <details key={name}><summary>Sample / {name}</summary><pre>{text}</pre></details>)}
+        {Object.entries(entry?.artifact.files ?? {}).map(([name, code]) =>
+          <details key={name}><summary>{name}</summary><pre>{code}</pre>
+            {entry?.diffs?.[name] && <><h4>Diff</h4><pre>{entry.diffs[name]}</pre></>}</details>)}
+        {entry?.traceability?.length && <details><summary>Requirement-to-test traceability</summary>
+          <ul>{entry.traceability.map((row, index) => <li key={index}>
+            {row.requirement_ids.join(", ")} · {row.criterion_id} · {row.scenario} · {row.test}
+            {entry.result && " · " + (entry.result.outcomes?.[row.test] ?? "No result")}
+          </li>)}</ul></details>}
+        {entry?.result && <details open><summary>Test execution · {entry.result.status}</summary>
+          <pre>{entry.result.output}</pre>
+          {!!entry.result.unreported_tests?.length && <p>Missing passing test results for {entry.result.unreported_tests.join(", ")}</p>}
+        </details>}
+      </article>;
+    })}
+    <article>
+      <h3>GitHub pull request</h3>
+      <label>Mode<select value={mode} onChange={(event) => setMode(event.target.value)}>
+        <option value="mock">Mock (local JSON)</option><option value="real">Real GitHub</option>
+      </select></label>
+      <button disabled={busy || !readyToPublish} onClick={() => {
+        if (data && (mode === "mock" || window.confirm("Send the approved files to the configured GitHub repository?"))) {
+          void submit(path + "/pull-request", "POST", { mode, revision: data.revision });
+        }
+      }}>Create draft PR</button>
+      {data?.publications.map((pr, index) => <p key={index}>{pr.mode} · {pr.status} · {pr.branch} · {pr.url
+        ? <a href={pr.url} target="_blank" rel="noreferrer">PR #{pr.number}</a>
+        : "PR #" + pr.number}</p>)}
+    </article>
   </section>;
 }
 

@@ -80,26 +80,52 @@ Streamlit uses its own session. Tokens expire after 60 minutes.
 Use one backend process. The signing key and logout revocations live in memory,
 so restarting the API signs everyone out.
 
-### Delivery and incidents
+### Engineering delivery and incidents
 
-- **Delivery** starts with a workflow snapshot whose source requirements are all approved.
-  Generate an architecture, Python intake validator, executable unittest cases and code review.
-  With a live LLM the model proposes the design and reviews the generated files. Mock mode
-  uses a fixed example and an offline checklist. The implementation is scoped to required
-  text-field validation. Review coverage against the source requirements before using it.
-- **Run tests** executes the generated tests in a temporary directory. Both files are rendered
-  from Python templates owned by this repository. Requirement edits and approval changes
-  require a current bundle before testing or publishing.
-- **Open GitHub draft PR** publishes the tested Python files under `generated/<bundle-id>/`.
-  Set `GITHUB_REPOSITORY` (owner/repo) and `GITHUB_BASE_BRANCH` in `sdlc/config.py`. Supply a
-  `GITHUB_TOKEN` in `.env` with Contents and Pull requests write access to that repository.
-  The button asks before sending the files. It creates a branch and a draft PR.
-- **Verify and package** in `.github/workflows/ci.yml` runs the app test suite, verifies generated
-  prototypes, builds React and uploads a runnable project artifact on push and manual runs.
-  Deployment to a live environment requires a separately configured target.
-- **Incidents** records severity, details and an authenticated activity timeline. Updates
-  move an incident through investigation, mitigation or resolution. Entries are manual and
-  live in the local project data directory.
+1. Upload `sample_docs/delivery_intake.md`, generate a workflow snapshot, then approve its
+   requirements and stories in that order under **Approvals**. Acceptance criteria belong to the stories.
+2. In **Delivery**, generate and approve **Technical design**. The agent reads the Python source
+   and README of the bundled `sample_app/` repository. With Anthropic or OpenAI configured,
+   it receives the approved requirements, stories and criteria.
+3. Generate **Development**. Inspect the changed files and unified diffs. Edit, reject or
+   regenerate as needed, then approve. Proposed source changes are stored under the
+   project's `engineering/` directory as JSON. The sample checkout is read-only to the workflow.
+4. Generate and approve **Code review**. With a live provider the review is LLM-generated.
+   The mock provider returns a classroom checklist and a fixed intake change for the sample BRD.
+5. Generate **Test automation**, inspect the unittest scripts and traceability, and run the tests.
+   Successful execution and human approval are both required. Editing, regenerating or rejecting
+   an earlier stage invalidates later stages. Requirements and story edits also invalidate the delivery.
+6. Choose **Mock** or **Real GitHub**, then create a draft PR. Mock mode persists branches,
+   commits and draft PR records with simulated checks under the project's `github/` directory.
+   Real mode uses the existing GitHub REST integration and uploads reviewed files into
+   `generated/<bundle-id>/`. Identical files for a project reuse their publication in the same
+   destination. Both modes create draft PRs. Merging is a separate action outside this app.
+
+Mock generation and GitHub simulation work without API credentials. Mock traceability illustrates
+the flow with the included BRD. It does not establish semantic coverage for arbitrary uploaded documents.
+For real GitHub set `GITHUB_REPOSITORY` (owner/repo) and `GITHUB_BASE_BRANCH` in `sdlc/config.py`.
+Set `GITHUB_TOKEN` in `.env` with Contents and Pull requests write access to that repository.
+The classroom app shares projects among signed-in users. Enable real publishing only in a trusted
+classroom workspace.
+
+Test execution needs a local Docker engine running Linux containers and the preloaded
+`python:3.11-slim` image. After the one-time image pull, execution is offline. The runner passes
+only bundle files through a read-only mount and applies a non-root user, network isolation,
+resource limits and a wall-clock timeout. An unavailable runner or failed tests block approval.
+Generated tests target Python's standard library and `unittest`. No host execution fallback is provided.
+
+```powershell
+docker pull python:3.11-slim
+npm.cmd --prefix frontend run build
+$env:SDLC_TEST_DOCKER = "1"
+.venv\Scripts\python.exe -m pytest -q --basetemp=.pytest-tmp-local tests
+.venv\Scripts\python.exe -m uvicorn sdlc.api:app --host 127.0.0.1 --port 8000
+```
+
+The GitHub Actions workflow runs the app suite and real-container classroom test, checks any
+published bundles in the same restricted runner, builds React and packages the application.
+Live deployment remains separately configured. **Incidents** continues to record manual
+severity, status and the authenticated activity timeline.
 
 ### 3. Complete offline workflow
 

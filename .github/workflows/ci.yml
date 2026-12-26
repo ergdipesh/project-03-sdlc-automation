@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -27,12 +29,15 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - run: docker pull python:3.11-slim
       - run: python -m pytest -q tests
+        env:
+          SDLC_TEST_DOCKER: '1'
       - name: Verify generated prototypes
         run: |
           for bundle in generated/*/; do
             [ -d "$bundle" ] || continue
-            (cd "$bundle" && python -m unittest discover -v) || exit 1
+            python -m sdlc.test_runner "$bundle" || exit 1
           done
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
@@ -45,4 +50,5 @@ jobs:
             app_streamlit.py
             cli.py
             sample_docs/
+            sample_app/
           if-no-files-found: error

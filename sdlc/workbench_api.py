@@ -9,7 +9,7 @@ from pydantic import Field
 
 from .agents.base import LLMResponseError
 from .auth import require_user
-from . import delivery
+from . import delivery, engineering
 from .integrations.factory import IntegrationConfigError
 from .models import Text, ValidatedModel
 from .validation import GenerateRequest
@@ -262,28 +262,31 @@ def feedback(project: str, req: FeedbackReq):
     return invoke(remember)
 
 
-class BundleRequest(ValidatedModel):
-    bundle_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+class StageRequest(ValidatedModel):
+    stage: engineering.Stage
+    action: Literal["generate", "edit", "approve", "reject", "execute"]
+    revision: int = Field(ge=0)
+    artifact: dict | None = None
+
+
+class GitHubRequest(ValidatedModel):
+    revision: int = Field(ge=0)
+    mode: Literal["mock", "real"]
 
 
 @router.get("/{project}/runs/{run}/delivery")
 def get_delivery(project: str, run: str):
-    return invoke(lambda: delivery.get_bundle(service(), project, run))
+    return invoke(lambda: engineering.get(service(), project, run))
 
 
 @router.post("/{project}/runs/{run}/delivery")
-def generate_delivery(project: str, run: str):
-    return invoke(lambda: delivery.generate(service(), project, run))
-
-
-@router.post("/{project}/runs/{run}/delivery/tests")
-def test_delivery(project: str, run: str, req: BundleRequest):
-    return invoke(lambda: delivery.execute_tests(service(), project, run, req.bundle_id))
+def update_delivery(project: str, run: str, req: StageRequest, user=Depends(require_user)):
+    return invoke(lambda: engineering.operate(service(), project, run, req, user["sub"]))
 
 
 @router.post("/{project}/runs/{run}/delivery/pull-request")
-def publish_delivery(project: str, run: str, req: BundleRequest):
-    return invoke(lambda: delivery.publish(service(), project, run, req.bundle_id))
+def publish_delivery(project: str, run: str, req: GitHubRequest, user=Depends(require_user)):
+    return invoke(lambda: engineering.publish(service(), project, run, req, user["sub"]))
 
 
 @router.get("/{project}/incidents")

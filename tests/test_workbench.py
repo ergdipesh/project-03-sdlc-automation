@@ -276,30 +276,83 @@ def test_project_api_workflow(client):
     assert client.put(base+'/settings',json={'integration_mode':'mock'}).status_code == 200
 
 
-def test_delivery_flow_requires_current_approvals_and_tests(bench, monkeypatch):
-    from sdlc import delivery
+def test_delivery_approval_workflow_and_github_modes(bench, monkeypatch):
+    from sdlc import engineering
+    from sdlc.workbench_api import GitHubRequest, StageRequest
 
     value, project = bench
     state = generate(bench, 1)
     run = state["run"]["run_id"]
-    with pytest.raises(ValueError, match="Approve"):
-        delivery.generate(value, project, run)
+
+    def current():
+        return engineering.get(value, project, run)
+
+    def action(stage, name, artifact=None, revision=None):
+        req = StageRequest(stage=stage, action=name, artifact=artifact,
+                           revision=current()["revision"] if revision is None else revision)
+        return engineering.operate(value, project, run, req, "Teacher")
+
+    def publish(mode):
+        req = GitHubRequest(mode=mode, revision=current()["revision"])
+        return engineering.publish(value, project, run, req, "Teacher")
+
+    with pytest.raises(ValueError, match="Approve every requirement"):
+        action("design", "generate")
+    with pytest.raises(ValueError, match="before approving stories"):
+        value.decide(project, run, "stories", state["run"]["stories"][0]["id"],
+                     "approved", state["revision"], "Teacher", "")
     approve_all(bench, state)
-    bundle = delivery.generate(value, project, run)
+    with pytest.raises(ValueError, match="design stage"):
+        action("development", "generate")
+    action("design", "generate")
+    stale = current()["revision"]
+    action("design", "approve")
+    with pytest.raises(ValueError, match="Delivery changed"):
+        action("development", "generate", revision=stale)
+    action("development", "generate")
+    assert "+    return" in current()["stages"]["development"]["diffs"]["intake.py"]
+    with pytest.raises(ValueError, match="flat Python"):
+        action("development", "edit", {"files": {"../outside.py": "print(1)"}})
+    action("development", "approve")
+    action("review", "generate")
+    action("review", "reject")
+    with pytest.raises(ValueError, match="review stage"):
+        action("tests", "generate")
+    action("review", "edit", {"findings": ["Reviewed with the classroom"]})
+    action("review", "approve")
+    action("tests", "generate")
+    scripts = current()["stages"]["tests"]
+    assert {row["scenario"] for row in scripts["traceability"]} == {"positive", "negative", "edge"}
+
+    monkeypatch.setattr(engineering, "run_tests", lambda files: {
+        "passed": False, "status": "timeout", "output": "time limit", "exit_code": None})
+    action("tests", "execute")
+    assert current()["stages"]["tests"]["result"]["status"] == "timeout"
     with pytest.raises(ValueError, match="successfully"):
-        delivery.publish(value, project, run, bundle["id"])
-    tested = delivery.execute_tests(value, project, run, bundle["id"])
-    assert tested["test"]["passed"], tested["test"]["output"]
+        action("tests", "approve")
+    monkeypatch.setattr(engineering, "run_tests", lambda files: {
+        "passed": True, "status": "passed", "exit_code": 0, "output": "\n".join(
+            f"{method} (test_intake.IntakeTests.{method}) ... ok"
+            for method in {row["test"] for row in scripts["traceability"]})})
+    action("tests", "execute")
+    with pytest.raises(ValueError, match="tests stage"):
+        publish("mock")
+    action("tests", "approve")
+    first = publish("mock")["publications"]
+    assert first[0]["draft"] and not first[0]["merged"]
+    assert publish("mock")["publications"] == first
+    ledger = value.read(value.path(project) / "github" / "repository.json")
+    assert len(ledger["branches"]) == len(ledger["commits"]) == len(ledger["pulls"]) == 1
 
     calls = []
     monkeypatch.setenv("GITHUB_REPOSITORY", "example/classroom")
     monkeypatch.setenv("GITHUB_BASE_BRANCH", "main")
     monkeypatch.setenv("GITHUB_TOKEN", "fixture")
+    pull = {"number": 1, "html_url": "https://github.com/example/classroom/pull/1"}
     replies = iter([
         (200, []), (404, None), (200, {"object": {"sha": "parent"}}),
         (200, {"tree": {"sha": "base-tree"}}), (201, {"sha": "new-tree"}),
-        (201, {"sha": "commit"}), (201, {}),
-        (201, {"number": 1, "html_url": "https://github.com/example/classroom/pull/1"}),
+        (201, {"sha": "commit"}), (201, {}), (201, pull), (200, [pull]),
     ])
 
     def request(method, url, **kwargs):
@@ -313,16 +366,44 @@ def test_delivery_flow_requires_current_approvals_and_tests(bench, monkeypatch):
         return response
 
     monkeypatch.setattr("requests.request", request)
-    assert delivery.publish(value, project, run, bundle["id"])["pull_request"]["number"] == 1
+    publications = publish("real")["publications"]
+    assert publications[-1]["url"] == pull["html_url"]
     assert calls[-1][2]["draft"] is True
     assert len(calls[4][2]["tree"]) == 2
-    delivery.publish(value, project, run, bundle["id"])
-    assert len(calls) == 8
-    first = state["run"]["requirements"][0]["id"]
-    value.decide(project, run, "requirements", first, "rejected",
-                 state["revision"], "Teacher", "Recheck")
-    with pytest.raises(ValueError, match="Approve"):
-        delivery.execute_tests(value, project, run, bundle["id"])
+    assert publish("real")["publications"] == publications and len(calls) == 9
+    action("design", "edit", {"architecture": "Updated design"})
+    assert list(current()["stages"]) == ["design"]
+    first_id = state["run"]["requirements"][0]["id"]
+    value.decide(project, run, "requirements", first_id, "rejected", state["revision"], "Teacher", "Recheck")
+    assert not current()["stages"]
+
+
+def test_live_developer_agent_receives_context_and_returns_source(bench, monkeypatch):
+    from sdlc import engineering
+    from sdlc.workbench_api import StageRequest
+
+    value, project = bench
+    state = generate(bench, 1)
+    run = state["run"]["run_id"]
+    approve_all(bench, state)
+    coordinator = value.coordinator(project)
+    monkeypatch.setattr(coordinator.s, "llm_provider", "anthropic")
+    prompts = []
+
+    def complete(system, prompt, max_tokens):
+        prompts.append(prompt)
+        if prompt.startswith("TASK: design"):
+            return json.dumps({"architecture": "Add intake rules"})
+        return json.dumps({"files": {"intake.py": "def validate(payload):\n    return ['changed']\n"}})
+
+    monkeypatch.setattr(coordinator.llm, "complete", complete)
+    for stage, action in [("design", "generate"), ("design", "approve"), ("development", "generate")]:
+        revision = engineering.get(value, project, run)["revision"]
+        result = engineering.operate(value, project, run, StageRequest(
+            stage=stage, action=action, revision=revision), "Teacher")
+    assert "acceptance_criteria" in prompts[-1] and "Add intake rules" in prompts[-1]
+    assert "intake.py" in prompts[-1] and "Expected an object" in prompts[-1]
+    assert "return ['changed']" in result["stages"]["development"]["artifact"]["files"]["intake.py"]
 
 
 def test_incident_api_records_authenticated_timeline(client):

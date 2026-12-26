@@ -1,10 +1,12 @@
 """Publish a verified delivery bundle as a draft pull request."""
+import hashlib
 import re
 from urllib.parse import quote
 
 import requests
 
 from ..config import integration_setting
+from ..persistence import read_json, write_json
 from .factory import IntegrationConfigError
 
 
@@ -14,7 +16,8 @@ def draft_pull_request(bundle):
     token = integration_setting("GITHUB_TOKEN")
     if not token or not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", repo) or not base:
         raise IntegrationConfigError("Configure the GitHub repository, base branch and token first")
-    branch = "sdlc-delivery/" + bundle["id"]
+    base_id = hashlib.sha256(base.encode()).hexdigest()[:12]
+    branch = f"sdlc-delivery/{bundle['id']}-{base_id}"
     root = "https://api.github.com/repos/" + repo
     headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
 
@@ -43,11 +46,30 @@ def draft_pull_request(bundle):
                       "type": "blob", "content": content} for name, content in bundle["files"].items()]
             tree = request("POST", "/git/trees", json={"base_tree": tree, "tree": files})["sha"]
             commit = request("POST", "/git/commits", json={
-                "message": "Add SDLC intake prototype", "tree": tree, "parents": [parent],
+                "message": "Add SDLC engineering bundle", "tree": tree, "parents": [parent],
             })["sha"]
             request("POST", "/git/refs", json={"ref": "refs/heads/" + branch, "sha": commit})
         pull = request("POST", "/pulls", json={
-            "title": "Review generated intake prototype", "head": branch, "base": base, "draft": True,
-            "body": "Approved source requirements and passing local template tests. Review coverage before merging.",
+            "title": "Review generated SDLC changes", "head": branch, "base": base, "draft": True,
+            "body": "Stage approvals and isolated test checks passed in the workbench. Review files before merging.",
         })
-    return {"url": pull["html_url"], "number": pull["number"], "repository": repo}
+    return {"url": pull["html_url"], "number": pull["number"], "repository": repo,
+            "status": pull.get("state", "open"), "draft": pull.get("draft", True), "branch": branch}
+
+
+def mock_pull_request(project_path, bundle):
+    path = project_path / "github" / "repository.json"
+    repository = read_json(path) if path.exists() else {"branches": {}, "commits": {}, "pulls": {}}
+    key = bundle["id"]
+    if key not in repository["pulls"]:
+        branch = "sdlc-delivery/" + key
+        commit = "mock-" + key
+        repository["branches"][branch] = {"head": commit, "base": "main"}
+        repository["commits"][commit] = {"files": bundle["files"], "message": "Add SDLC engineering bundle"}
+        repository["pulls"][key] = {
+            "number": len(repository["pulls"]) + 1, "branch": branch, "commit": commit,
+            "repository": "local classroom", "status": "open", "draft": True, "checks": "passed",
+            "merged": False,
+        }
+        write_json(path, repository)
+    return repository["pulls"][key]

@@ -251,6 +251,10 @@ class Workbench:
             impact = self.impact(project, state)
             if decision == "approved" and artifact_id in impact["requirement_ids"] + impact["story_ids"] + impact["test_case_ids"]:
                 raise ValueError("Source changed; regenerate before approving")
+            if decision == "approved" and kind == "stories":
+                if not all(self._is_approved(state, "requirements", item["id"])
+                           for item in state["run"]["requirements"]):
+                    raise ValueError("Approve the run's requirements before approving stories")
             event = dict(action=decision, artifact=key, actor=actor, comment=comment, revision=revision,
                          version=state["versions"][key], time=time.time())
             state["approvals"][key] = event
