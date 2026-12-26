@@ -63,6 +63,9 @@ async function api<T>(
   return response.json();
 }
 function App() {
+  const [theme, setTheme] = useState<"dark" | "light">(
+    () => (localStorage.getItem("sdlc-theme") === "light" ? "light" : "dark"),
+  );
   const [projects, setProjects] = useState<Project[]>([]),
     [project, setProject] = useState(""),
     [name, setName] = useState(""),
@@ -103,6 +106,10 @@ function App() {
       : tab === "Tests"
         ? "test_cases"
         : "stories";
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("sdlc-theme", theme);
+  }, [theme]);
   async function refresh() {
     if (!project) return;
     const key = project + ":" + runId;
@@ -263,6 +270,15 @@ function App() {
               ))}
             </select>
           </label>
+          <button
+            className="theme-toggle"
+            type="button"
+            aria-label="Toggle color theme"
+            aria-pressed={theme === "light"}
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          >
+            {theme === "dark" ? "Light theme" : "Dark theme"}
+          </button>
         </header>
         {error && (
           <div role="alert" className="error">
@@ -378,66 +394,72 @@ function App() {
                   </span>
                   <span>{artifacts(kind).length} artifacts</span>
                 </div>
-                {artifacts(kind).map((a) => (
-                  <article key={a.id}>
-                    <div className="row">
-                      <h3>{String(a.title || a.text)}</h3>
-                      <span className="badge">
-                        {state.approvals[kind + ":" + a.id]?.action || "draft"}
-                      </span>
-                    </div>
-                    <small>
-                      {a.id} ? version {state.versions[kind + ":" + a.id]}
-                    </small>
-                    {a.i_want !== undefined && (
-                      <p>
-                        As a {String(a.as_a)}, I want {String(a.i_want)}, so
-                        that {String(a.so_that)}.
-                      </p>
-                    )}
-                    {["acceptance_criteria", "steps"].map(
-                      (field) =>
-                        Array.isArray(a[field]) && (
-                          <ol key={field}>
-                            {(a[field] as string[]).map((text, i) => (
-                              <li key={i}>{text}</li>
-                            ))}
-                          </ol>
-                        ),
-                    )}
-                    {a.expected !== undefined && (
-                      <p>Expected: {String(a.expected)}</p>
-                    )}
-                    <details>
-                      <summary>Traceability and supporting evidence</summary>
-                      <pre>
-                        {JSON.stringify(
-                          {
-                            sources: a.sources,
-                            requirements: a.requirement_ids,
-                            criteria: a.criterion_ids,
-                          },
-                          null,
-                          2,
-                        )}
-                      </pre>
-                    </details>
-                    <div className="actions">
-                      <button
-                        onClick={() => {
-                          setEditRevision(state.revision);
-                          setEditing({ ...a });
-                        }}
-                      >
-                        Edit
-                      </button>
-                      <button onClick={() => void decide(kind, a, "approved")}>
-                        Approve
-                      </button>
-                      <button onClick={() => void decide(kind, a, "rejected")}>
-                        Reject
-                      </button>
-                      {
+                {artifacts(kind).map((a) => {
+                  const status =
+                    state.approvals[kind + ":" + a.id]?.action || "draft";
+                  return (
+                    <article key={a.id}>
+                      <div className="row">
+                        <h3>{String(a.title || a.text)}</h3>
+                        <span className={`badge status-${status}`}>
+                          {status}
+                        </span>
+                      </div>
+                      <small>
+                        {a.id} ? version {state.versions[kind + ":" + a.id]}
+                      </small>
+                      {a.i_want !== undefined && (
+                        <p>
+                          As a {String(a.as_a)}, I want {String(a.i_want)}, so
+                          that {String(a.so_that)}.
+                        </p>
+                      )}
+                      {["acceptance_criteria", "steps"].map(
+                        (field) =>
+                          Array.isArray(a[field]) && (
+                            <ol key={field}>
+                              {(a[field] as string[]).map((text, i) => (
+                                <li key={i}>{text}</li>
+                              ))}
+                            </ol>
+                          ),
+                      )}
+                      {a.expected !== undefined && (
+                        <p>Expected: {String(a.expected)}</p>
+                      )}
+                      <details>
+                        <summary>Traceability and supporting evidence</summary>
+                        <pre>
+                          {JSON.stringify(
+                            {
+                              sources: a.sources,
+                              requirements: a.requirement_ids,
+                              criteria: a.criterion_ids,
+                            },
+                            null,
+                            2,
+                          )}
+                        </pre>
+                      </details>
+                      <div className="actions">
+                        <button
+                          onClick={() => {
+                            setEditRevision(state.revision);
+                            setEditing({ ...a });
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => void decide(kind, a, "approved")}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => void decide(kind, a, "rejected")}
+                        >
+                          Reject
+                        </button>
                         <button
                           onClick={() =>
                             void action(() =>
@@ -454,10 +476,10 @@ function App() {
                         >
                           Regenerate selected artifact
                         </button>
-                      }
-                    </div>
-                  </article>
-                ))}
+                      </div>
+                    </article>
+                  );
+                })}
               </>
             )}
             {editing && (
@@ -573,22 +595,26 @@ function App() {
                   />
                 </label>
                 {["requirements", "stories", "test_cases"].flatMap((k) =>
-                  artifacts(k).map((a) => (
-                    <article key={k + a.id}>
-                      <strong>
-                        {k}: {String(a.title || a.text)}
-                      </strong>
-                      <p>
-                        {state.approvals[k + ":" + a.id]?.action || "draft"}
-                      </p>
-                      <button onClick={() => void decide(k, a, "approved")}>
-                        Approve current version
-                      </button>
-                      <button onClick={() => void decide(k, a, "rejected")}>
-                        Reject
-                      </button>
-                    </article>
-                  )),
+                  artifacts(k).map((a) => {
+                    const status =
+                      state.approvals[k + ":" + a.id]?.action || "draft";
+                    return (
+                      <article key={k + a.id}>
+                        <strong>
+                          {k}: {String(a.title || a.text)}
+                        </strong>
+                        <p className={`status-text status-${status}`}>
+                          {status}
+                        </p>
+                        <button onClick={() => void decide(k, a, "approved")}>
+                          Approve current version
+                        </button>
+                        <button onClick={() => void decide(k, a, "rejected")}>
+                          Reject
+                        </button>
+                      </article>
+                    );
+                  }),
                 )}
               </section>
             )}
