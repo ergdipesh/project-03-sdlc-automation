@@ -16,4 +16,4 @@ if a.cmd == "ingest":
 else:
     r = c.run(a.query, max_stories=a.max_stories)
     print(json.dumps(r.model_dump(), indent=2))
-    print(f"\nrun {r.run_id}: {len(r.stories)} stories, {len(r.test_cases)} tests, coverage {r.coverage['percent']}%")
+    print(f"\nrun {r.run_id}: {len(r.stories)} stories, {len(r.test_cases)} tests, mapped coverage {r.coverage['percent']}% (not semantically verified)")

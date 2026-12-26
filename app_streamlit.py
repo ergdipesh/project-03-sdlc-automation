@@ -47,7 +47,8 @@ with t3:
     run = st.session_state.get("run")
     if run:
         cov = run["coverage"]
-        st.metric("Acceptance-criteria coverage", f"{cov['percent']}%", f"{cov['criteria_covered']}/{cov['criteria_total']}")
+        st.metric("Mapped acceptance-criteria coverage", f"{cov['percent']}%", f"{cov['criteria_covered']}/{cov['criteria_total']}")
+        st.caption("Mapping includes structural and lexical checks. Semantic verification has not been performed.")
         for note in run["notes"]:
             st.info(note)
         st.subheader("User stories")

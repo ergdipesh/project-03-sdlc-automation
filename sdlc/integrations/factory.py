@@ -5,10 +5,19 @@ from .base import Connector, MockConnector
 
 
 def get_connector(kind: str, s: Settings) -> Connector:
-    if kind == "jira" and os.getenv("JIRA_BASE_URL"):
+    if kind == "mock":
+        return MockConnector(s.data_dir / "exports")
+    required = {
+        "jira": ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"),
+        "testrail": ("TESTRAIL_BASE_URL", "TESTRAIL_USER", "TESTRAIL_API_KEY"),
+    }
+    if kind not in required:
+        raise ValueError(f"Unsupported integration: {kind!r}. Choose mock, jira or testrail.")
+    missing = [name for name in required[kind] if not os.getenv(name, "").strip()]
+    if missing:
+        raise ValueError(f"{kind} configuration missing: {', '.join(missing)}")
+    if kind == "jira":
         from .jira import JiraConnector
         return JiraConnector()
-    if kind == "testrail" and os.getenv("TESTRAIL_BASE_URL"):
-        from .testrail import TestRailConnector
-        return TestRailConnector()
-    return MockConnector(s.data_dir / "exports")
+    from .testrail import TestRailConnector
+    return TestRailConnector()

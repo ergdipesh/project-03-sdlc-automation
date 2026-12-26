@@ -14,7 +14,7 @@ class Retrieved:
     @property
     def ref(self) -> dict:
         m = self.chunk.metadata
-        return {"chunk_id": self.chunk.id, "doc": m["doc"], "section": m["section"], "page": m.get("page")}
+        return {"chunk_id": self.chunk.id, "doc_id": m.get("doc_id"), "doc": m["doc"], "section": m["section"], "page": m.get("page")}
 
 
 class Retriever:

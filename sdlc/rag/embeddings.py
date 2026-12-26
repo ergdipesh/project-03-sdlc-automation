@@ -36,4 +36,6 @@ class SBERTEmbedder(Embedder):
 def get_embedder(s: Settings) -> Embedder:
     if s.embedding_backend == "sbert":
         return SBERTEmbedder(s.sbert_model)
-    return HashingEmbedder()
+    if s.embedding_backend == "hashing":
+        return HashingEmbedder()
+    raise ValueError(f"Unsupported embedding backend: {s.embedding_backend!r}")

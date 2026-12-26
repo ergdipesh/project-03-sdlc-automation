@@ -87,7 +87,7 @@ class MockLLM(LLM):
                     "so_that": "the business requirement is fulfilled and traceable",
                     "acceptance_criteria": [
                         f"Given a valid {role}, when they {goal[0].lower() + goal[1:]}, then the system completes the action successfully",
-                        f"Given invalid or missing input, when the {role} attempts this, then a clear error is shown and no data is changed",
+                        f"Given invalid or missing input, when the {role} attempts to {goal[0].lower() + goal[1:]}, then a clear error is shown and no data is changed",
                     ],
                     "priority": "Must" if re.search(r"shall|must", sent, re.I) else "Should",
                     "sources": [label],
@@ -105,7 +105,7 @@ class MockLLM(LLM):
             "type": "Positive" if kind == "Verify" else "Negative",
             "preconditions": f"{story['as_a'].capitalize()} account exists and is authenticated",
             "steps": [f"Set up the scenario: {crit.split(', when')[0]}",
-                      f"Perform the action as the {story['as_a']}", "Observe the system response"],
+                      f"Perform the action: {crit.split(', when ', 1)[-1].split(', then ', 1)[0]}", "Observe the system response"],
             "expected": crit.split("then ", 1)[-1],
             "covers": [idx], "sources": story.get("sources", []),
         }
@@ -131,4 +131,6 @@ def get_llm(s: Settings) -> LLM:
         return AnthropicLLM(s.anthropic_model)
     if p == "openai":
         return OpenAILLM(s.openai_model)
-    return MockLLM()
+    if p == "mock":
+        return MockLLM()
+    raise ValueError(f"Unsupported LLM provider: {s.llm_provider!r}. Choose mock, anthropic or openai.")

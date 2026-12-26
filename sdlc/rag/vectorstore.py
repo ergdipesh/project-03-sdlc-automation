@@ -1,11 +1,18 @@
-"""Small persistent vector store (numpy cosine search + metadata filtering).
-Interface is tiny (add / delete_doc / search) so it can be swapped for Chroma / FAISS / pgvector."""
+"""Small local vector store with one atomic snapshot for chunks and vectors.
+
+Existing chunks.json/vectors.npy indexes are read for backward compatibility.
+Writes commit index.npz before publishing in-memory state. One API process only.
+"""
 import json
+import os
+import tempfile
 from pathlib import Path
+from threading import RLock
 
 import numpy as np
 
-from ..ingestion.chunking import Chunk
+from ..ingestion.chunking import Chunk, document_id
+from ..validation import SearchRequest
 from .embeddings import Embedder
 
 
@@ -16,67 +23,103 @@ class VectorStore:
         self.embedder = embedder
         self.chunks: list[Chunk] = []
         self.matrix: np.ndarray | None = None
+        self._lock = RLock()
         self._load()
 
-    # ---- persistence
     def _load(self):
+        snapshot = self.dir / "index.npz"
         meta, vec = self.dir / "chunks.json", self.dir / "vectors.npy"
-        if meta.exists() and vec.exists():
-            self.chunks = [Chunk(**c) for c in json.loads(meta.read_text())]
-            self.matrix = np.load(vec)
+        if snapshot.exists():
+            with np.load(snapshot, allow_pickle=False) as data:
+                self.chunks = [Chunk(**c) for c in json.loads(str(data["chunks"]))]
+                self.matrix = data["vectors"] if self.chunks else None
+        elif meta.exists() and vec.exists():
+            self.chunks = [Chunk(**c) for c in json.loads(meta.read_text(encoding="utf-8"))]
+            self.matrix = np.load(vec, allow_pickle=False)
+        for chunk in self.chunks:
+            chunk.metadata.setdefault("doc_id", document_id(chunk.metadata["doc"]))
 
-    def _save(self):
-        (self.dir / "chunks.json").write_text(json.dumps([c.__dict__ for c in self.chunks]))
-        if self.matrix is not None:
-            np.save(self.dir / "vectors.npy", self.matrix)
+    def _save(self, chunks, matrix):
+        # Both metadata and vectors travel together; a two-file rename is not atomic.
+        with tempfile.NamedTemporaryFile(dir=self.dir, suffix=".npz", delete=False) as tmp:
+            staged = Path(tmp.name)
+            try:
+                np.savez(tmp, chunks=np.array(json.dumps([c.__dict__ for c in chunks])),
+                         vectors=matrix if matrix is not None else np.empty((0, 0), dtype="float32"))
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            except BaseException:
+                tmp.close()
+                staged.unlink(missing_ok=True)
+                raise
+        try:
+            os.replace(staged, self.dir / "index.npz")
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
 
-    # ---- ops
+    def _commit(self, chunks, matrix):
+        self._save(chunks, matrix)
+        self.chunks, self.matrix = chunks, matrix
+
+    def _embed(self, chunks):
+        vectors = np.asarray(self.embedder.embed([c.text for c in chunks]), dtype="float32")
+        if (vectors.ndim != 2 or vectors.shape[0] != len(chunks) or vectors.shape[1] == 0
+                or not np.isfinite(vectors).all()):
+            raise ValueError("Embedder returned invalid vectors")
+        return vectors
+
     def add(self, chunks: list[Chunk]):
         if not chunks:
             return
-        vecs = self.embedder.embed([c.text for c in chunks])
-        self.matrix = vecs if self.matrix is None or len(self.chunks) == 0 else np.vstack([self.matrix, vecs])
-        self.chunks.extend(chunks)
-        self._save()
+        with self._lock:
+            vectors = self._embed(chunks)
+            matrix = vectors if self.matrix is None else np.vstack([self.matrix, vectors])
+            self._commit(self.chunks + chunks, matrix)
+
+    def replace_doc(self, doc: str, chunks: list[Chunk]):
+        if not chunks:
+            raise ValueError("Document contains no extractable text; existing document was preserved")
+        with self._lock:
+            vectors = self._embed(chunks)
+            keep = [i for i, c in enumerate(self.chunks) if c.metadata.get("doc") != doc]
+            matrix = np.vstack([self.matrix[keep], vectors]) if keep else vectors
+            self._commit([self.chunks[i] for i in keep] + chunks, matrix)
 
     def delete_doc(self, doc: str) -> int:
-        keep = [i for i, c in enumerate(self.chunks) if c.metadata.get("doc") != doc]
-        removed = len(self.chunks) - len(keep)
-        if removed:
-            self.chunks = [self.chunks[i] for i in keep]
-            self.matrix = self.matrix[keep] if keep else None
-            if not keep:
-                (self.dir / "vectors.npy").unlink(missing_ok=True)
-            self._save()
-        return removed
+        with self._lock:
+            keep = [i for i, c in enumerate(self.chunks) if c.metadata.get("doc") != doc]
+            removed = len(self.chunks) - len(keep)
+            if removed:
+                self._commit([self.chunks[i] for i in keep], self.matrix[keep] if keep else None)
+            return removed
 
     def docs(self) -> dict[str, dict]:
-        out: dict[str, dict] = {}
-        for c in self.chunks:
-            d = out.setdefault(c.metadata["doc"], {"doc_type": c.metadata.get("doc_type"), "chunks": 0})
-            d["chunks"] += 1
-        return out
+        with self._lock:
+            out = {}
+            for chunk in self.chunks:
+                info = out.setdefault(chunk.metadata["doc"], {"doc_type": chunk.metadata.get("doc_type"),
+                                      "doc_id": chunk.metadata["doc_id"], "chunks": 0})
+                info["chunks"] += 1
+            return out
 
     @staticmethod
     def _match(meta: dict, filters: dict | None) -> bool:
-        for k, v in (filters or {}).items():
-            allowed = v if isinstance(v, (list, tuple, set)) else [v]
-            if meta.get(k) not in allowed:
-                return False
-        return True
+        return all(meta.get(k) in (v if isinstance(v, (list, tuple, set)) else [v])
+                   for k, v in (filters or {}).items())
 
     def search(self, query: str, k: int = 6, filters: dict | None = None) -> list[tuple[Chunk, float]]:
-        if self.matrix is None or not self.chunks:
-            return []
-        q = self.embedder.embed([query])[0]
-        scores = self.matrix @ q
-        order = np.argsort(-scores)
-        hits = []
-        for i in order:
-            if scores[i] <= 0:
-                break
-            if self._match(self.chunks[i].metadata, filters):
-                hits.append((self.chunks[i], float(scores[i])))
-                if len(hits) >= k:
+        req = SearchRequest(query=query, k=k)
+        with self._lock:
+            if self.matrix is None or not self.chunks:
+                return []
+            scores = self.matrix @ self.embedder.embed([req.query])[0]
+            hits = []
+            for i in np.argsort(-scores):
+                if scores[i] <= 0:
                     break
-        return hits
+                if self._match(self.chunks[i].metadata, filters):
+                    hits.append((self.chunks[i], float(scores[i])))
+                    if len(hits) >= req.k:
+                        break
+            return hits

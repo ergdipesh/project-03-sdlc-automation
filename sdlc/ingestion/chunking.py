@@ -1,5 +1,6 @@
 """Structure-aware chunking: never crosses section boundaries, keeps overlap, carries metadata."""
-import re
+import hashlib
+import uuid
 from dataclasses import dataclass, field
 
 from .parsers import Section
@@ -12,14 +13,16 @@ class Chunk:
     metadata: dict = field(default_factory=dict)
 
 
-def _slug(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+def document_id(name: str) -> str:
+    """Exact names remain replacement keys; case/punctuation are never slug-normalized."""
+    return "doc-" + hashlib.sha256(name.encode("utf-8")).hexdigest()
 
 
 def chunk_sections(sections: list[Section], doc_name: str, doc_type: str = "BRD",
                    max_words: int = 160, overlap: int = 30) -> list[Chunk]:
     chunks: list[Chunk] = []
-    slug = _slug(doc_name)
+    doc_id = document_id(doc_name)
+    revision = uuid.uuid4().hex
     for sec in sections:
         words = sec.text.split()
         if not words:
@@ -31,9 +34,9 @@ def chunk_sections(sections: list[Section], doc_name: str, doc_type: str = "BRD"
                 break
             n = len(chunks)
             chunks.append(Chunk(
-                id=f"{slug}-{n:04d}",
+                id=f"{doc_id}-{revision}-{n:04d}",
                 text=" ".join(window),
-                metadata={"doc": doc_name, "doc_type": doc_type, "section": sec.title, "page": sec.page},
+                metadata={"doc": doc_name, "doc_id": doc_id, "doc_type": doc_type, "section": sec.title, "page": sec.page},
             ))
             if start + max_words >= len(words):
                 break

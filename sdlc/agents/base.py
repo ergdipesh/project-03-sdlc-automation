@@ -1,5 +1,7 @@
 import json
 
+from pydantic import BaseModel
+
 from ..llm import LLM, extract_json
 from ..memory import LongTermMemory, ShortTermMemory
 
@@ -10,13 +12,18 @@ SYSTEM = (
 )
 
 
+class LLMResponseError(RuntimeError):
+    """The provider returned malformed or schema-invalid output after one retry."""
+
+
 class BaseAgent:
     name = "agent"
 
     def __init__(self, llm: LLM, short: ShortTermMemory, long: LongTermMemory):
         self.llm, self.short, self.long = llm, short, long
 
-    def _ask(self, task: str, instructions: str, context: str, payload: dict, recall_query: str = "") -> dict:
+    def _ask(self, task: str, instructions: str, context: str, payload: dict,
+             schema: type[BaseModel], recall_query: str = "") -> BaseModel:
         conventions = self.long.recall(recall_query or instructions, k=3)
         prompt = (
             f"TASK: {task}\n{instructions}\n\n"
@@ -25,14 +32,13 @@ class BaseAgent:
             f"CONTEXT:\n{context or '(none)'}\n\n"
             f"INPUT_JSON:\n{json.dumps(payload)}"
         )
-        last_err = None
-        for _ in range(2):  # one retry on malformed JSON
+        for _ in range(2):
             raw = self.llm.complete(SYSTEM, prompt)
             try:
-                data = extract_json(raw)
+                data = schema.model_validate(extract_json(raw))
                 self.short.add(self.name, f"{task} -> ok")
                 return data
-            except ValueError as e:
-                last_err = e
-                prompt += "\n\nYour previous reply was not valid JSON. Reply with JSON only."
-        raise RuntimeError(f"{self.name}: could not get valid JSON ({last_err})")
+            except ValueError as err:
+                last_error = err
+                prompt += f"\n\nInvalid response: {err}\nReturn JSON matching the requested schema."
+        raise LLMResponseError(f"{self.name}: invalid model response ({last_error})")
