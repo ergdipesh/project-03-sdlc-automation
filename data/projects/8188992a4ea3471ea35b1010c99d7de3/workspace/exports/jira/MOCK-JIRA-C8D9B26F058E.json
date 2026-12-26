@@ -1,0 +1,28 @@
+{
+  "key": "MOCK-JIRA-C8D9B26F058E",
+  "kind": "stories",
+  "artifact": {
+    "platform": "jira",
+    "run_id": "72398cf105e04bfe8d6d184f2c9e26e0",
+    "issue_type": "Story",
+    "project_key": "MOCK",
+    "summary": "Reject loan amounts below 10,000 or above 1,000,000",
+    "description": {
+      "narrative": "As a user, I want reject loan amounts below 10,000 or above 1,000,000 with a clear validation message, so that the original requirement is fulfilled and traceable.",
+      "acceptance_criteria": [
+        "Given a valid user, when they reject loan amounts below 10,000 or above 1,000,000 with a clear validation message, then the system completes the action successfully",
+        "Given invalid or missing input, when the user attempts to reject loan amounts below 10,000 or above 1,000,000 with a clear validation message, then a clear error is shown and no data is changed"
+      ]
+    },
+    "requirement_ids": [
+      "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163"
+    ],
+    "criterion_ids": [
+      "US-005-AC-001",
+      "US-005-AC-002"
+    ],
+    "sources": [
+      "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+    ]
+  }
+}

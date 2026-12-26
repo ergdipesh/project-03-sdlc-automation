@@ -1,0 +1,28 @@
+{
+  "key": "MOCK-JIRA-62FC4EC09095",
+  "kind": "stories",
+  "artifact": {
+    "platform": "jira",
+    "run_id": "72398cf105e04bfe8d6d184f2c9e26e0",
+    "issue_type": "Story",
+    "project_key": "MOCK",
+    "summary": "The customer shall be able to submit a",
+    "description": {
+      "narrative": "As a customer, I want the customer shall be able to submit a loan application by entering the amount, tenure and employment details, so that the original requirement is fulfilled and traceable.",
+      "acceptance_criteria": [
+        "Given a valid customer, when they the customer shall be able to submit a loan application by entering the amount, tenure and employment details, then the system completes the action successfully",
+        "Given invalid or missing input, when the customer attempts to the customer shall be able to submit a loan application by entering the amount, tenure and employment details, then a clear error is shown and no data is changed"
+      ]
+    },
+    "requirement_ids": [
+      "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051"
+    ],
+    "criterion_ids": [
+      "US-004-AC-001",
+      "US-004-AC-002"
+    ],
+    "sources": [
+      "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+    ]
+  }
+}

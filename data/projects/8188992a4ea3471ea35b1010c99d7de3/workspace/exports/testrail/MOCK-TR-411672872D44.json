@@ -1,0 +1,24 @@
+{
+  "key": "MOCK-TR-411672872D44",
+  "kind": "test_cases",
+  "artifact": {
+    "platform": "testrail",
+    "run_id": "72398cf105e04bfe8d6d184f2c9e26e0",
+    "section_id": "MOCK",
+    "title": "Reject: Verify the customer's mobile number with a one-time",
+    "preconditions": "Customer account exists and is authenticated",
+    "steps": [
+      "Set up the scenario: Given invalid or missing input",
+      "Perform the action: the customer attempts to verify the customer's mobile number with a one-time password before activating the account",
+      "Observe the system response"
+    ],
+    "expected": "a clear error is shown and no data is changed",
+    "story_id": "US-002",
+    "requirement_ids": [
+      "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba"
+    ],
+    "criterion_ids": [
+      "US-002-AC-002"
+    ]
+  }
+}

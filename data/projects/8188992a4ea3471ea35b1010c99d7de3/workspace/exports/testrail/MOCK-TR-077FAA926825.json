@@ -1,0 +1,24 @@
+{
+  "key": "MOCK-TR-077FAA926825",
+  "kind": "test_cases",
+  "artifact": {
+    "platform": "testrail",
+    "run_id": "72398cf105e04bfe8d6d184f2c9e26e0",
+    "section_id": "MOCK",
+    "title": "Reject: A loan officer shall be able to view",
+    "preconditions": "User account exists and is authenticated",
+    "steps": [
+      "Set up the scenario: Given invalid or missing input",
+      "Perform the action: the user attempts to a loan officer shall be able to view all pending applications sorted by submission date",
+      "Observe the system response"
+    ],
+    "expected": "a clear error is shown and no data is changed",
+    "story_id": "US-007",
+    "requirement_ids": [
+      "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb"
+    ],
+    "criterion_ids": [
+      "US-007-AC-002"
+    ]
+  }
+}

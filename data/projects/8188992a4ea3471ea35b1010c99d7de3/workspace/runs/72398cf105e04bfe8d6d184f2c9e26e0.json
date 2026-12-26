@@ -1,0 +1,1610 @@
+{
+  "run_id": "72398cf105e04bfe8d6d184f2c9e26e0",
+  "query": "Complete selected documents",
+  "stories": [
+    {
+      "title": "Allow a customer to register using email, mobile",
+      "as_a": "customer",
+      "i_want": "allow a customer to register using email, mobile number and a password of at least 8 characters",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid customer, when they allow a customer to register using email, mobile number and a password of at least 8 characters, then the system completes the action successfully",
+        "Given invalid or missing input, when the customer attempts to allow a customer to register using email, mobile number and a password of at least 8 characters, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Must",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e"
+        ],
+        [
+          "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e"
+        ]
+      ],
+      "id": "US-001",
+      "criterion_ids": [
+        "US-001-AC-001",
+        "US-001-AC-002"
+      ]
+    },
+    {
+      "title": "Verify the customer's mobile number with a one-time",
+      "as_a": "customer",
+      "i_want": "verify the customer's mobile number with a one-time password before activating the account",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid customer, when they verify the customer's mobile number with a one-time password before activating the account, then the system completes the action successfully",
+        "Given invalid or missing input, when the customer attempts to verify the customer's mobile number with a one-time password before activating the account, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Must",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba"
+        ],
+        [
+          "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba"
+        ]
+      ],
+      "id": "US-002",
+      "criterion_ids": [
+        "US-002-AC-001",
+        "US-002-AC-002"
+      ]
+    },
+    {
+      "title": "Lock an account for 15 minutes after 5",
+      "as_a": "user",
+      "i_want": "lock an account for 15 minutes after 5 consecutive failed login attempts",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid user, when they lock an account for 15 minutes after 5 consecutive failed login attempts, then the system completes the action successfully",
+        "Given invalid or missing input, when the user attempts to lock an account for 15 minutes after 5 consecutive failed login attempts, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Must",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-18b202f6695f0d5e602792ee3396274e74f75011d0a48de9cf05cf1d66aaccbc"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-18b202f6695f0d5e602792ee3396274e74f75011d0a48de9cf05cf1d66aaccbc"
+        ],
+        [
+          "REQ-18b202f6695f0d5e602792ee3396274e74f75011d0a48de9cf05cf1d66aaccbc"
+        ]
+      ],
+      "id": "US-003",
+      "criterion_ids": [
+        "US-003-AC-001",
+        "US-003-AC-002"
+      ]
+    },
+    {
+      "title": "The customer shall be able to submit a",
+      "as_a": "customer",
+      "i_want": "the customer shall be able to submit a loan application by entering the amount, tenure and employment details",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid customer, when they the customer shall be able to submit a loan application by entering the amount, tenure and employment details, then the system completes the action successfully",
+        "Given invalid or missing input, when the customer attempts to the customer shall be able to submit a loan application by entering the amount, tenure and employment details, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Must",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051"
+        ],
+        [
+          "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051"
+        ]
+      ],
+      "id": "US-004",
+      "criterion_ids": [
+        "US-004-AC-001",
+        "US-004-AC-002"
+      ]
+    },
+    {
+      "title": "Reject loan amounts below 10,000 or above 1,000,000",
+      "as_a": "user",
+      "i_want": "reject loan amounts below 10,000 or above 1,000,000 with a clear validation message",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid user, when they reject loan amounts below 10,000 or above 1,000,000 with a clear validation message, then the system completes the action successfully",
+        "Given invalid or missing input, when the user attempts to reject loan amounts below 10,000 or above 1,000,000 with a clear validation message, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Must",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163"
+        ],
+        [
+          "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163"
+        ]
+      ],
+      "id": "US-005",
+      "criterion_ids": [
+        "US-005-AC-001",
+        "US-005-AC-002"
+      ]
+    },
+    {
+      "title": "The customer should be able to upload income",
+      "as_a": "customer",
+      "i_want": "the customer should be able to upload income proof documents in PDF or JPG format up to 5 MB each",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid customer, when they the customer should be able to upload income proof documents in PDF or JPG format up to 5 MB each, then the system completes the action successfully",
+        "Given invalid or missing input, when the customer attempts to the customer should be able to upload income proof documents in PDF or JPG format up to 5 MB each, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Should",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-6a75ce1177e9dc83dbe48f7491088a3003722c449cd89ea7042852756982904c"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-6a75ce1177e9dc83dbe48f7491088a3003722c449cd89ea7042852756982904c"
+        ],
+        [
+          "REQ-6a75ce1177e9dc83dbe48f7491088a3003722c449cd89ea7042852756982904c"
+        ]
+      ],
+      "id": "US-006",
+      "criterion_ids": [
+        "US-006-AC-001",
+        "US-006-AC-002"
+      ]
+    },
+    {
+      "title": "A loan officer shall be able to view",
+      "as_a": "user",
+      "i_want": "a loan officer shall be able to view all pending applications sorted by submission date",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid user, when they a loan officer shall be able to view all pending applications sorted by submission date, then the system completes the action successfully",
+        "Given invalid or missing input, when the user attempts to a loan officer shall be able to view all pending applications sorted by submission date, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Must",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003"
+      ],
+      "requirement_ids": [
+        "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb"
+        ],
+        [
+          "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb"
+        ]
+      ],
+      "id": "US-007",
+      "criterion_ids": [
+        "US-007-AC-001",
+        "US-007-AC-002"
+      ]
+    },
+    {
+      "title": "Require a loan officer to enter a reason",
+      "as_a": "user",
+      "i_want": "require a loan officer to enter a reason when rejecting an application",
+      "so_that": "the original requirement is fulfilled and traceable",
+      "acceptance_criteria": [
+        "Given a valid user, when they require a loan officer to enter a reason when rejecting an application, then the system completes the action successfully",
+        "Given invalid or missing input, when the user attempts to require a loan officer to enter a reason when rejecting an application, then a clear error is shown and no data is changed"
+      ],
+      "priority": "Must",
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003"
+      ],
+      "requirement_ids": [
+        "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47"
+      ],
+      "criterion_requirement_ids": [
+        [
+          "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47"
+        ],
+        [
+          "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47"
+        ]
+      ],
+      "id": "US-008",
+      "criterion_ids": [
+        "US-008-AC-001",
+        "US-008-AC-002"
+      ]
+    }
+  ],
+  "test_cases": [
+    {
+      "story_id": "US-001",
+      "title": "Verify: Allow a customer to register using email, mobile",
+      "type": "Positive",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid customer",
+        "Perform the action: they allow a customer to register using email, mobile number and a password of at least 8 characters",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e"
+      ],
+      "criterion_ids": [
+        "US-001-AC-001"
+      ],
+      "id": "TC-001"
+    },
+    {
+      "story_id": "US-001",
+      "title": "Reject: Allow a customer to register using email, mobile",
+      "type": "Negative",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the customer attempts to allow a customer to register using email, mobile number and a password of at least 8 characters",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e"
+      ],
+      "criterion_ids": [
+        "US-001-AC-002"
+      ],
+      "id": "TC-002"
+    },
+    {
+      "story_id": "US-002",
+      "title": "Verify: Verify the customer's mobile number with a one-time",
+      "type": "Positive",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid customer",
+        "Perform the action: they verify the customer's mobile number with a one-time password before activating the account",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba"
+      ],
+      "criterion_ids": [
+        "US-002-AC-001"
+      ],
+      "id": "TC-003"
+    },
+    {
+      "story_id": "US-002",
+      "title": "Reject: Verify the customer's mobile number with a one-time",
+      "type": "Negative",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the customer attempts to verify the customer's mobile number with a one-time password before activating the account",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba"
+      ],
+      "criterion_ids": [
+        "US-002-AC-002"
+      ],
+      "id": "TC-004"
+    },
+    {
+      "story_id": "US-003",
+      "title": "Verify: Lock an account for 15 minutes after 5",
+      "type": "Positive",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid user",
+        "Perform the action: they lock an account for 15 minutes after 5 consecutive failed login attempts",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-18b202f6695f0d5e602792ee3396274e74f75011d0a48de9cf05cf1d66aaccbc"
+      ],
+      "criterion_ids": [
+        "US-003-AC-001"
+      ],
+      "id": "TC-005"
+    },
+    {
+      "story_id": "US-003",
+      "title": "Reject: Lock an account for 15 minutes after 5",
+      "type": "Negative",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the user attempts to lock an account for 15 minutes after 5 consecutive failed login attempts",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001"
+      ],
+      "requirement_ids": [
+        "REQ-18b202f6695f0d5e602792ee3396274e74f75011d0a48de9cf05cf1d66aaccbc"
+      ],
+      "criterion_ids": [
+        "US-003-AC-002"
+      ],
+      "id": "TC-006"
+    },
+    {
+      "story_id": "US-004",
+      "title": "Verify: The customer shall be able to submit a",
+      "type": "Positive",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid customer",
+        "Perform the action: they the customer shall be able to submit a loan application by entering the amount, tenure and employment details",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051"
+      ],
+      "criterion_ids": [
+        "US-004-AC-001"
+      ],
+      "id": "TC-007"
+    },
+    {
+      "story_id": "US-004",
+      "title": "Reject: The customer shall be able to submit a",
+      "type": "Negative",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the customer attempts to the customer shall be able to submit a loan application by entering the amount, tenure and employment details",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051"
+      ],
+      "criterion_ids": [
+        "US-004-AC-002"
+      ],
+      "id": "TC-008"
+    },
+    {
+      "story_id": "US-005",
+      "title": "Verify: Reject loan amounts below 10,000 or above 1,000,000",
+      "type": "Positive",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid user",
+        "Perform the action: they reject loan amounts below 10,000 or above 1,000,000 with a clear validation message",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163"
+      ],
+      "criterion_ids": [
+        "US-005-AC-001"
+      ],
+      "id": "TC-009"
+    },
+    {
+      "story_id": "US-005",
+      "title": "Reject: Reject loan amounts below 10,000 or above 1,000,000",
+      "type": "Negative",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the user attempts to reject loan amounts below 10,000 or above 1,000,000 with a clear validation message",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163"
+      ],
+      "criterion_ids": [
+        "US-005-AC-002"
+      ],
+      "id": "TC-010"
+    },
+    {
+      "story_id": "US-006",
+      "title": "Verify: The customer should be able to upload income",
+      "type": "Positive",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid customer",
+        "Perform the action: they the customer should be able to upload income proof documents in PDF or JPG format up to 5 MB each",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-6a75ce1177e9dc83dbe48f7491088a3003722c449cd89ea7042852756982904c"
+      ],
+      "criterion_ids": [
+        "US-006-AC-001"
+      ],
+      "id": "TC-011"
+    },
+    {
+      "story_id": "US-006",
+      "title": "Reject: The customer should be able to upload income",
+      "type": "Negative",
+      "preconditions": "Customer account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the customer attempts to the customer should be able to upload income proof documents in PDF or JPG format up to 5 MB each",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002"
+      ],
+      "requirement_ids": [
+        "REQ-6a75ce1177e9dc83dbe48f7491088a3003722c449cd89ea7042852756982904c"
+      ],
+      "criterion_ids": [
+        "US-006-AC-002"
+      ],
+      "id": "TC-012"
+    },
+    {
+      "story_id": "US-007",
+      "title": "Verify: A loan officer shall be able to view",
+      "type": "Positive",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid user",
+        "Perform the action: they a loan officer shall be able to view all pending applications sorted by submission date",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003"
+      ],
+      "requirement_ids": [
+        "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb"
+      ],
+      "criterion_ids": [
+        "US-007-AC-001"
+      ],
+      "id": "TC-013"
+    },
+    {
+      "story_id": "US-007",
+      "title": "Reject: A loan officer shall be able to view",
+      "type": "Negative",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the user attempts to a loan officer shall be able to view all pending applications sorted by submission date",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003"
+      ],
+      "requirement_ids": [
+        "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb"
+      ],
+      "criterion_ids": [
+        "US-007-AC-002"
+      ],
+      "id": "TC-014"
+    },
+    {
+      "story_id": "US-008",
+      "title": "Verify: Require a loan officer to enter a reason",
+      "type": "Positive",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given a valid user",
+        "Perform the action: they require a loan officer to enter a reason when rejecting an application",
+        "Observe the system response"
+      ],
+      "expected": "the system completes the action successfully",
+      "covers": [
+        0
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003"
+      ],
+      "requirement_ids": [
+        "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47"
+      ],
+      "criterion_ids": [
+        "US-008-AC-001"
+      ],
+      "id": "TC-015"
+    },
+    {
+      "story_id": "US-008",
+      "title": "Reject: Require a loan officer to enter a reason",
+      "type": "Negative",
+      "preconditions": "User account exists and is authenticated",
+      "steps": [
+        "Set up the scenario: Given invalid or missing input",
+        "Perform the action: the user attempts to require a loan officer to enter a reason when rejecting an application",
+        "Observe the system response"
+      ],
+      "expected": "a clear error is shown and no data is changed",
+      "covers": [
+        1
+      ],
+      "sources": [
+        "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003"
+      ],
+      "requirement_ids": [
+        "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47"
+      ],
+      "criterion_ids": [
+        "US-008-AC-002"
+      ],
+      "id": "TC-016"
+    }
+  ],
+  "coverage": {
+    "criteria_total": 16,
+    "criteria_covered": 16,
+    "percent": 100.0,
+    "mapped_percent": 100.0,
+    "coverage_type": "validated_mapping",
+    "semantic_verification": {
+      "status": "not_performed",
+      "percent": null
+    },
+    "rejected_test_cases": 0,
+    "uncovered": []
+  },
+  "notes": [
+    "Findings require human review; original requirement statements are unchanged.",
+    "Some extracted requirements have no story. Review requirement coverage and the max_stories limit."
+  ],
+  "citations": {
+    "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0000": {
+      "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0000",
+      "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+      "doc": "sample_brd.md",
+      "doc_type": "BRD",
+      "section": "1. Overview",
+      "page": null,
+      "heading_path": [
+        "Business Requirements Document: QuickLoan Online Portal",
+        "1. Overview"
+      ],
+      "version": 1,
+      "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+      "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+      "line_start": 4,
+      "line_end": 4,
+      "format": "md",
+      "source_spans": [
+        {
+          "line_start": 4,
+          "line_end": 4,
+          "start": 0,
+          "end": 21,
+          "kind": "paragraph",
+          "unit_id": "d663329aaed70f0114727adc511492177bac69645dc83411de7ddbc23c3336cb",
+          "source_requirement_ids": []
+        }
+      ],
+      "parse_method": "text",
+      "source_requirement_ids": [],
+      "section_index": 0,
+      "word_start": 0
+    },
+    "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001": {
+      "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001",
+      "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+      "doc": "sample_brd.md",
+      "doc_type": "BRD",
+      "section": "2. User Registration and Login",
+      "page": null,
+      "heading_path": [
+        "Business Requirements Document: QuickLoan Online Portal",
+        "2. User Registration and Login"
+      ],
+      "version": 1,
+      "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+      "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+      "format": "md",
+      "source_spans": [
+        {
+          "line_start": 7,
+          "line_end": 7,
+          "start": 0,
+          "end": 21,
+          "kind": "requirement",
+          "unit_id": "37363063efa282e40fa7d548e12ce8f00cc6d8a90a900c8bc32aca57ad280687",
+          "source_requirement_ids": [
+            "FR-1"
+          ]
+        },
+        {
+          "line_start": 8,
+          "line_end": 8,
+          "start": 21,
+          "end": 38,
+          "kind": "requirement",
+          "unit_id": "bd8f16e617190ec53fab08b193df454dd058f5466758c4d4c389577099cbb815",
+          "source_requirement_ids": [
+            "FR-2"
+          ]
+        },
+        {
+          "line_start": 9,
+          "line_end": 9,
+          "start": 38,
+          "end": 54,
+          "kind": "requirement",
+          "unit_id": "683e0518011bc447f0be5a8d45f75e955f4c35ecdfc1751101446aa1a38f8332",
+          "source_requirement_ids": [
+            "FR-3"
+          ]
+        }
+      ],
+      "parse_method": "text",
+      "source_requirement_ids": [
+        "FR-1",
+        "FR-2",
+        "FR-3"
+      ],
+      "section_index": 1,
+      "word_start": 0
+    },
+    "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002": {
+      "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002",
+      "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+      "doc": "sample_brd.md",
+      "doc_type": "BRD",
+      "section": "3. Loan Application",
+      "page": null,
+      "heading_path": [
+        "Business Requirements Document: QuickLoan Online Portal",
+        "3. Loan Application"
+      ],
+      "version": 1,
+      "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+      "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+      "format": "md",
+      "source_spans": [
+        {
+          "line_start": 12,
+          "line_end": 12,
+          "start": 0,
+          "end": 19,
+          "kind": "requirement",
+          "unit_id": "bd2b80b25b17aa5b35324d75ca952c65ab5efb7d24efa84bca67e9408975bdd9",
+          "source_requirement_ids": [
+            "FR-4"
+          ]
+        },
+        {
+          "line_start": 13,
+          "line_end": 13,
+          "start": 19,
+          "end": 36,
+          "kind": "requirement",
+          "unit_id": "82893783d32d2cdf19b0025231e1e147c63d791b570d5de964eee1ae96c686ae",
+          "source_requirement_ids": [
+            "FR-5"
+          ]
+        },
+        {
+          "line_start": 14,
+          "line_end": 14,
+          "start": 36,
+          "end": 57,
+          "kind": "requirement",
+          "unit_id": "94c32af91a260132a4ff8cef33ec94bfa113de24cc3f80813f8e528579ee7217",
+          "source_requirement_ids": [
+            "FR-6"
+          ]
+        }
+      ],
+      "parse_method": "text",
+      "source_requirement_ids": [
+        "FR-4",
+        "FR-5",
+        "FR-6"
+      ],
+      "section_index": 2,
+      "word_start": 0
+    },
+    "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003": {
+      "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003",
+      "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+      "doc": "sample_brd.md",
+      "doc_type": "BRD",
+      "section": "4. Review and Approval",
+      "page": null,
+      "heading_path": [
+        "Business Requirements Document: QuickLoan Online Portal",
+        "4. Review and Approval"
+      ],
+      "version": 1,
+      "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+      "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+      "format": "md",
+      "source_spans": [
+        {
+          "line_start": 17,
+          "line_end": 17,
+          "start": 0,
+          "end": 16,
+          "kind": "requirement",
+          "unit_id": "b67f6aa8513e2f083761b0c82874a815bcd588474190ee3ba192d6c92b5c06aa",
+          "source_requirement_ids": [
+            "FR-7"
+          ]
+        },
+        {
+          "line_start": 18,
+          "line_end": 18,
+          "start": 16,
+          "end": 32,
+          "kind": "requirement",
+          "unit_id": "f5c4cade9e221893ce84781e1cee6c9262bbf2db30367f45d854d3695e7d8fc0",
+          "source_requirement_ids": [
+            "FR-8"
+          ]
+        },
+        {
+          "line_start": 19,
+          "line_end": 19,
+          "start": 32,
+          "end": 48,
+          "kind": "requirement",
+          "unit_id": "40e0d3dcc42d195a61320b03eb0e96f39a76c089d3379d9fd34c6707ff76ffa1",
+          "source_requirement_ids": [
+            "FR-9"
+          ]
+        }
+      ],
+      "parse_method": "text",
+      "source_requirement_ids": [
+        "FR-7",
+        "FR-8",
+        "FR-9"
+      ],
+      "section_index": 3,
+      "word_start": 0
+    },
+    "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0004": {
+      "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0004",
+      "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+      "doc": "sample_brd.md",
+      "doc_type": "BRD",
+      "section": "5. Non-Functional Requirements",
+      "page": null,
+      "heading_path": [
+        "Business Requirements Document: QuickLoan Online Portal",
+        "5. Non-Functional Requirements"
+      ],
+      "version": 1,
+      "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+      "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+      "format": "md",
+      "source_spans": [
+        {
+          "line_start": 22,
+          "line_end": 22,
+          "start": 0,
+          "end": 15,
+          "kind": "requirement",
+          "unit_id": "c52e0b652f68525cdc6b379b4cd7d2802f5adb2eb02bda7d5eaa659d78d74889",
+          "source_requirement_ids": [
+            "NFR-1"
+          ]
+        },
+        {
+          "line_start": 23,
+          "line_end": 23,
+          "start": 15,
+          "end": 28,
+          "kind": "requirement",
+          "unit_id": "0dc60b77eebb922aa6a76039555cde10a292db3502685b5900c6f409c8bc4ce7",
+          "source_requirement_ids": [
+            "NFR-2"
+          ]
+        }
+      ],
+      "parse_method": "text",
+      "source_requirement_ids": [
+        "NFR-1",
+        "NFR-2"
+      ],
+      "section_index": 4,
+      "word_start": 0
+    }
+  },
+  "requirements": [
+    {
+      "id": "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e",
+      "text": "FR-1: The system shall allow a customer to register using email, mobile number and a password of at least 8 characters.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "2. User Registration and Login",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001",
+          "evidence": "FR-1: The system shall allow a customer to register using email, mobile number and a password of at least 8 characters.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "2. User Registration and Login"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 7,
+          "line_end": 7,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-1"
+          ],
+          "section_index": 1,
+          "start_word": 0
+        }
+      ]
+    },
+    {
+      "id": "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba",
+      "text": "FR-2: The system must verify the customer's mobile number with a one-time password before activating the account.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "2. User Registration and Login",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001",
+          "evidence": "FR-2: The system must verify the customer's mobile number with a one-time password before activating the account.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "2. User Registration and Login"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 8,
+          "line_end": 8,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-2"
+          ],
+          "section_index": 1,
+          "start_word": 21
+        }
+      ]
+    },
+    {
+      "id": "REQ-18b202f6695f0d5e602792ee3396274e74f75011d0a48de9cf05cf1d66aaccbc",
+      "text": "FR-3: The system shall lock an account for 15 minutes after 5 consecutive failed login attempts.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "2. User Registration and Login",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0001",
+          "evidence": "FR-3: The system shall lock an account for 15 minutes after 5 consecutive failed login attempts.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "2. User Registration and Login"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 9,
+          "line_end": 9,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-3"
+          ],
+          "section_index": 1,
+          "start_word": 38
+        }
+      ]
+    },
+    {
+      "id": "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051",
+      "text": "FR-4: The customer shall be able to submit a loan application by entering the amount, tenure and employment details.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "3. Loan Application",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002",
+          "evidence": "FR-4: The customer shall be able to submit a loan application by entering the amount, tenure and employment details.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "3. Loan Application"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 12,
+          "line_end": 12,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-4"
+          ],
+          "section_index": 2,
+          "start_word": 0
+        }
+      ]
+    },
+    {
+      "id": "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163",
+      "text": "FR-5: The system must reject loan amounts below 10,000 or above 1,000,000 with a clear validation message.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "3. Loan Application",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002",
+          "evidence": "FR-5: The system must reject loan amounts below 10,000 or above 1,000,000 with a clear validation message.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "3. Loan Application"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 13,
+          "line_end": 13,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-5"
+          ],
+          "section_index": 2,
+          "start_word": 19
+        }
+      ]
+    },
+    {
+      "id": "REQ-6a75ce1177e9dc83dbe48f7491088a3003722c449cd89ea7042852756982904c",
+      "text": "FR-6: The customer should be able to upload income proof documents in PDF or JPG format up to 5 MB each.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "3. Loan Application",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0002",
+          "evidence": "FR-6: The customer should be able to upload income proof documents in PDF or JPG format up to 5 MB each.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "3. Loan Application"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 14,
+          "line_end": 14,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-6"
+          ],
+          "section_index": 2,
+          "start_word": 36
+        }
+      ]
+    },
+    {
+      "id": "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb",
+      "text": "FR-7: A loan officer shall be able to view all pending applications sorted by submission date.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "4. Review and Approval",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003",
+          "evidence": "FR-7: A loan officer shall be able to view all pending applications sorted by submission date.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "4. Review and Approval"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 17,
+          "line_end": 17,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-7"
+          ],
+          "section_index": 3,
+          "start_word": 0
+        }
+      ]
+    },
+    {
+      "id": "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47",
+      "text": "FR-8: The system must require a loan officer to enter a reason when rejecting an application.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "4. Review and Approval",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003",
+          "evidence": "FR-8: The system must require a loan officer to enter a reason when rejecting an application.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "4. Review and Approval"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 18,
+          "line_end": 18,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-8"
+          ],
+          "section_index": 3,
+          "start_word": 16
+        }
+      ]
+    },
+    {
+      "id": "REQ-c6a920ac0c9462fb90b7bf3402b7b2e1bb1dc9aae041509caff8a78114fc4107",
+      "text": "FR-9: The system shall notify the customer by email and SMS when the application status changes.",
+      "category": "functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "4. Review and Approval",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003",
+          "evidence": "FR-9: The system shall notify the customer by email and SMS when the application status changes.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "4. Review and Approval"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 19,
+          "line_end": 19,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "FR-9"
+          ],
+          "section_index": 3,
+          "start_word": 32
+        }
+      ]
+    },
+    {
+      "id": "REQ-a3a0ae1b466af1b5b54ce4a7ffd1b0e7f62403bf0eb4587bed75d1a86f8cd60f",
+      "text": "NFR-1: The system should respond to any page request within 3 seconds under normal load.",
+      "category": "non_functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "5. Non-Functional Requirements",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0004",
+          "evidence": "NFR-1: The system should respond to any page request within 3 seconds under normal load.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "5. Non-Functional Requirements"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 22,
+          "line_end": 22,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "NFR-1"
+          ],
+          "section_index": 4,
+          "start_word": 0
+        }
+      ]
+    },
+    {
+      "id": "REQ-42f0b03645d799747ef9fd74020a75f800e6695a3847898975051b552b4f594d",
+      "text": "NFR-2: The system must encrypt all personal data at rest and in transit.",
+      "category": "non_functional",
+      "sources": [
+        {
+          "doc_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252",
+          "doc": "sample_brd.md",
+          "doc_type": "BRD",
+          "section": "5. Non-Functional Requirements",
+          "page": null,
+          "chunk_id": "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0004",
+          "evidence": "NFR-2: The system must encrypt all personal data at rest and in transit.",
+          "version": 1,
+          "content_hash": "c41743c96ea8d2a09603695b28ab068af811b5f5682c7646efeaf309214adef6",
+          "parsed_hash": "b20d84b7ad9dc44f7b00c5066ac6056acc9acf72ab02b280c793c275eddfdc0b",
+          "heading_path": [
+            "Business Requirements Document: QuickLoan Online Portal",
+            "5. Non-Functional Requirements"
+          ],
+          "sheet": null,
+          "cell_range": null,
+          "table_id": null,
+          "row_start": null,
+          "row_end": null,
+          "line_start": 23,
+          "line_end": 23,
+          "bbox": null,
+          "format": "md",
+          "paragraph_index": null,
+          "source_part": null,
+          "ocr_language": null,
+          "parse_method": "text",
+          "ocr": false,
+          "source_requirement_ids": [
+            "NFR-2"
+          ],
+          "section_index": 4,
+          "start_word": 15
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "kind": "ambiguous",
+      "requirement_ids": [
+        "REQ-a3a0ae1b466af1b5b54ce4a7ffd1b0e7f62403bf0eb4587bed75d1a86f8cd60f"
+      ],
+      "description": "Wording lacks a measurable definition; request a precise acceptance threshold.",
+      "id": "FIND-61d0878e896e9bad02b8b646524748c7aab4092bde59448aae366bfd3987b502",
+      "status": "needs_review",
+      "detector": "llm"
+    }
+  ],
+  "requirement_coverage": {
+    "requirements_total": 11,
+    "requirements_with_stories": 8,
+    "requirements_with_tests": 8,
+    "story_percent": 72.7,
+    "test_percent": 72.7,
+    "requirements_without_stories": [
+      "REQ-c6a920ac0c9462fb90b7bf3402b7b2e1bb1dc9aae041509caff8a78114fc4107",
+      "REQ-a3a0ae1b466af1b5b54ce4a7ffd1b0e7f62403bf0eb4587bed75d1a86f8cd60f",
+      "REQ-42f0b03645d799747ef9fd74020a75f800e6695a3847898975051b552b4f594d"
+    ],
+    "requirements_without_tests": [
+      "REQ-c6a920ac0c9462fb90b7bf3402b7b2e1bb1dc9aae041509caff8a78114fc4107",
+      "REQ-a3a0ae1b466af1b5b54ce4a7ffd1b0e7f62403bf0eb4587bed75d1a86f8cd60f",
+      "REQ-42f0b03645d799747ef9fd74020a75f800e6695a3847898975051b552b4f594d"
+    ],
+    "traceability": [
+      {
+        "requirement_id": "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e",
+        "story_ids": [
+          "US-001"
+        ],
+        "criterion_ids": [
+          "US-001-AC-001",
+          "US-001-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-001",
+          "TC-002"
+        ],
+        "tested_criterion_ids": [
+          "US-001-AC-001",
+          "US-001-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-ad10c083f20e10d9ec7aaf36cc0f31c73768b5c891a386cdbb58f2e96ad6f9ba",
+        "story_ids": [
+          "US-002"
+        ],
+        "criterion_ids": [
+          "US-002-AC-001",
+          "US-002-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-003",
+          "TC-004"
+        ],
+        "tested_criterion_ids": [
+          "US-002-AC-001",
+          "US-002-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-18b202f6695f0d5e602792ee3396274e74f75011d0a48de9cf05cf1d66aaccbc",
+        "story_ids": [
+          "US-003"
+        ],
+        "criterion_ids": [
+          "US-003-AC-001",
+          "US-003-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-005",
+          "TC-006"
+        ],
+        "tested_criterion_ids": [
+          "US-003-AC-001",
+          "US-003-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-6fb8174c8eee71a0bd38ff13587546f1bddd107cb2e6b6e2d4b65637d0a09051",
+        "story_ids": [
+          "US-004"
+        ],
+        "criterion_ids": [
+          "US-004-AC-001",
+          "US-004-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-007",
+          "TC-008"
+        ],
+        "tested_criterion_ids": [
+          "US-004-AC-001",
+          "US-004-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-f664ddbf1846be4e3d7bcf21ab6b19bc223230e55caf02640021d3e99fa9a163",
+        "story_ids": [
+          "US-005"
+        ],
+        "criterion_ids": [
+          "US-005-AC-001",
+          "US-005-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-009",
+          "TC-010"
+        ],
+        "tested_criterion_ids": [
+          "US-005-AC-001",
+          "US-005-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-6a75ce1177e9dc83dbe48f7491088a3003722c449cd89ea7042852756982904c",
+        "story_ids": [
+          "US-006"
+        ],
+        "criterion_ids": [
+          "US-006-AC-001",
+          "US-006-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-011",
+          "TC-012"
+        ],
+        "tested_criterion_ids": [
+          "US-006-AC-001",
+          "US-006-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-c88ee27f9b2cc337582ed7f7b57a34af71d17739b7d65072f4bb0db6b87b02fb",
+        "story_ids": [
+          "US-007"
+        ],
+        "criterion_ids": [
+          "US-007-AC-001",
+          "US-007-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-013",
+          "TC-014"
+        ],
+        "tested_criterion_ids": [
+          "US-007-AC-001",
+          "US-007-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47",
+        "story_ids": [
+          "US-008"
+        ],
+        "criterion_ids": [
+          "US-008-AC-001",
+          "US-008-AC-002"
+        ],
+        "test_case_ids": [
+          "TC-015",
+          "TC-016"
+        ],
+        "tested_criterion_ids": [
+          "US-008-AC-001",
+          "US-008-AC-002"
+        ],
+        "all_mapped_criteria_tested": true
+      },
+      {
+        "requirement_id": "REQ-c6a920ac0c9462fb90b7bf3402b7b2e1bb1dc9aae041509caff8a78114fc4107",
+        "story_ids": [],
+        "criterion_ids": [],
+        "test_case_ids": [],
+        "tested_criterion_ids": [],
+        "all_mapped_criteria_tested": false
+      },
+      {
+        "requirement_id": "REQ-a3a0ae1b466af1b5b54ce4a7ffd1b0e7f62403bf0eb4587bed75d1a86f8cd60f",
+        "story_ids": [],
+        "criterion_ids": [],
+        "test_case_ids": [],
+        "tested_criterion_ids": [],
+        "all_mapped_criteria_tested": false
+      },
+      {
+        "requirement_id": "REQ-42f0b03645d799747ef9fd74020a75f800e6695a3847898975051b552b4f594d",
+        "story_ids": [],
+        "criterion_ids": [],
+        "test_case_ids": [],
+        "tested_criterion_ids": [],
+        "all_mapped_criteria_tested": false
+      }
+    ],
+    "coverage_type": "validated_mapping",
+    "semantic_verification": {
+      "status": "not_performed",
+      "percent": null
+    }
+  },
+  "scope": {
+    "mode": "document",
+    "query": null,
+    "doc": null,
+    "doc_type": null,
+    "filters": {},
+    "chunks_processed": 5,
+    "selected_document_chunks": 5,
+    "all_selected_chunks_processed": true
+  }
+}

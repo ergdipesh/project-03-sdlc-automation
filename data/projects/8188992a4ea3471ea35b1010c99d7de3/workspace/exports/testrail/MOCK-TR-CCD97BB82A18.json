@@ -1,0 +1,24 @@
+{
+  "key": "MOCK-TR-CCD97BB82A18",
+  "kind": "test_cases",
+  "artifact": {
+    "platform": "testrail",
+    "run_id": "72398cf105e04bfe8d6d184f2c9e26e0",
+    "section_id": "MOCK",
+    "title": "Verify: Allow a customer to register using email, mobile",
+    "preconditions": "Customer account exists and is authenticated",
+    "steps": [
+      "Set up the scenario: Given a valid customer",
+      "Perform the action: they allow a customer to register using email, mobile number and a password of at least 8 characters",
+      "Observe the system response"
+    ],
+    "expected": "the system completes the action successfully",
+    "story_id": "US-001",
+    "requirement_ids": [
+      "REQ-ff955afa7a9ce2d19e5a5798a191dea3343c96ce1f11d5d78a3aa7d474543f8e"
+    ],
+    "criterion_ids": [
+      "US-001-AC-001"
+    ]
+  }
+}

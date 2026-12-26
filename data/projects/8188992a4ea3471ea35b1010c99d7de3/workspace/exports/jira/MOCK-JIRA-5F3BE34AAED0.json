@@ -1,0 +1,28 @@
+{
+  "key": "MOCK-JIRA-5F3BE34AAED0",
+  "kind": "stories",
+  "artifact": {
+    "platform": "jira",
+    "run_id": "72398cf105e04bfe8d6d184f2c9e26e0",
+    "issue_type": "Story",
+    "project_key": "MOCK",
+    "summary": "Require a loan officer to enter a reason",
+    "description": {
+      "narrative": "As a user, I want require a loan officer to enter a reason when rejecting an application, so that the original requirement is fulfilled and traceable.",
+      "acceptance_criteria": [
+        "Given a valid user, when they require a loan officer to enter a reason when rejecting an application, then the system completes the action successfully",
+        "Given invalid or missing input, when the user attempts to require a loan officer to enter a reason when rejecting an application, then a clear error is shown and no data is changed"
+      ]
+    },
+    "requirement_ids": [
+      "REQ-53277115acad62af8389385903949c2f42d0b1ea56ce90e5613ad355bfe1ef47"
+    ],
+    "criterion_ids": [
+      "US-008-AC-001",
+      "US-008-AC-002"
+    ],
+    "sources": [
+      "doc-ef086682afc7147f1bd472841f21fe8d440cb0cfd9b70e6d58cf3ce8d949c252-099e4f86cf3a4e04a3a892c77afae125-0003"
+    ]
+  }
+}
