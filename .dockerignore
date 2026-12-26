@@ -2,4 +2,5 @@
 .venv
 .git
 **/users.json
+**/users.json.tmp
 frontend/node_modules

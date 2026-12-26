@@ -53,10 +53,16 @@ Open:
 
 Sign in to React or Streamlit with **demo** / **classroom** for the local demo.
 Set `DEMO_USERNAME` and `DEMO_PASSWORD` in the backend environment or local
-`.env` before the first login attempt. The simple .env reader treats # as a comment.
+`.env` before the first login or signup attempt. The simple .env reader treats # as a comment.
 Keep the server on localhost and change the public defaults before sharing access.
 
-The first login attempt creates `DATA_DIR/users.json` (default `data/users.json`)
+Choose **Sign up** on either login screen to create an account and sign in immediately.
+Use 3–32 letters, digits, dots, underscores or hyphens for the username and an
+8–128 character password. Confirm the password in the UI. The API accepts
+`POST /auth/signup` with `username` and `password` and returns a bearer token.
+Registration is open to anyone who can reach the API, including access to all shared projects.
+
+The first login or valid signup creates `DATA_DIR/users.json` (default `data/users.json`)
 with a random salt and PBKDF2-HMAC-SHA256 password hash (600,000 iterations).
 Existing accounts take precedence over environment settings. To reset the demo,
 stop the API, move users.json to a private backup, change the settings and restart.

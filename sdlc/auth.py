@@ -31,7 +31,13 @@ def _derive(password: str, salt: str, iterations: int) -> str:
     return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), iterations).hex()
 
 
-def _users():
+def _record(password: str):
+    salt = secrets.token_hex(16)
+    return {"salt": salt, "iterations": _iterations,
+            "pbkdf2_sha256": _derive(password, salt, _iterations)}
+
+
+def _users(new_username=None, new_record=None):
     path = Path(os.getenv("DATA_DIR", "./data")) / "users.json"
     with _lock:
         if not path.exists():
@@ -39,13 +45,19 @@ def _users():
             password = os.getenv("DEMO_PASSWORD", "classroom")
             if not username.strip() or not password:
                 raise HTTPException(503, "Configure demo credentials first")
-            salt = secrets.token_hex(16)
-            record = {"salt": salt, "iterations": _iterations,
-                      "pbkdf2_sha256": _derive(password, salt, _iterations)}
+            users = {username: _record(password)}
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("x", encoding="utf-8") as output:
-                json.dump({username: record}, output, indent=2)
-        return json.loads(path.read_text(encoding="utf-8"))
+        else:
+            users = json.loads(path.read_text(encoding="utf-8"))
+        if new_username is not None:
+            if any(name.casefold() == new_username.casefold() for name in users):
+                raise HTTPException(409, "Username already taken")
+            users[new_username] = new_record
+        if new_username is not None or not path.exists():
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(users, indent=2), encoding="utf-8")
+            temporary.replace(path)
+        return users
 
 
 def unauthorized(message="Invalid or expired session"):
@@ -75,14 +87,30 @@ def login(data: Login, response: Response):
     digest = _derive(data.password.get_secret_value(), candidate["salt"], candidate["iterations"])
     if not hmac.compare_digest(digest, candidate["pbkdf2_sha256"]) or not record:
         raise unauthorized("Invalid username or password")
+    return _session(data.username, response)
+
+
+@router.post("/signup", status_code=201)
+def signup(data: Login, response: Response):
+    username = data.username.strip()
+    password = data.password.get_secret_value()
+    if not 3 <= len(username) <= 32 or not all(c.isalnum() or c in "._-" for c in username):
+        raise HTTPException(422, "Use 3–32 letters, digits, dots, underscores or hyphens for your username.")
+    if not 8 <= len(password) <= 128 or not password.strip():
+        raise HTTPException(422, "Use a password of 8–128 characters.")
+    _users(username, _record(password))
+    return _session(username, response)
+
+
+def _session(username: str, response: Response):
     now = int(time.time())
     expiry = now + 60 * int(os.getenv("JWT_MINUTES", "60"))
     if expiry <= now:
         raise HTTPException(503, "JWT_MINUTES must be positive")
-    claims = {"sub": data.username, "iat": now, "exp": expiry, "jti": secrets.token_hex(16)}
+    claims = {"sub": username, "iat": now, "exp": expiry, "jti": secrets.token_hex(16)}
     response.headers["Cache-Control"] = "no-store"
     return {"access_token": jwt.encode(claims, _key, algorithm="HS256"), "token_type": "bearer",
-            "username": data.username, "expires_at": expiry}
+            "username": username, "expires_at": expiry}
 
 
 @router.get("/me")

@@ -1,6 +1,7 @@
 .venv/
 .env
 users.json
+users.json.tmp
 __pycache__/
 *.py[cod]
 .pytest_cache/

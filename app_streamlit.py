@@ -11,16 +11,27 @@ st.set_page_config(page_title="AI SDLC Automation", layout="wide")
 st.title("AI-Powered SDLC Automation")
 
 if "token" not in st.session_state:
+    signup = st.radio("Account", ["Sign in", "Sign up"], horizontal=True) == "Sign up"
     with st.form("login", clear_on_submit=True):
         username = st.text_input("Username")
         password = st.text_input("Password", type="password")
-        if st.form_submit_button("Sign in"):
+        if signup:
+            confirm = st.text_input("Confirm password", type="password")
+            st.caption("Use 3–32 characters for your username and at least 8 for your password.")
+        if st.form_submit_button("Create account" if signup else "Sign in"):
+            if signup and password != confirm:
+                st.error("Passwords do not match.")
+                st.stop()
             try:
-                result = requests.post(f"{API}/auth/login", json={"username": username, "password": password}, timeout=10)
+                endpoint = "signup" if signup else "login"
+                result = requests.post(f"{API}/auth/{endpoint}", json={"username": username, "password": password}, timeout=10)
                 if result.ok:
                     st.session_state.token = result.json()["access_token"]
                     st.rerun()
-                st.error("Sign-in failed. Check your credentials.")
+                if result.status_code in (409, 422):
+                    st.error(result.json()["detail"])
+                else:
+                    st.error("Could not authenticate. Check your credentials and API connection.")
             except requests.RequestException:
                 st.error("Cannot reach the API.")
     st.stop()

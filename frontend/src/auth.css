@@ -41,3 +41,17 @@
   font-weight: 700;
 }
 .login-card button:hover:not(:disabled) { background: #a2cdff; }
+.auth-switch { text-align: center; margin-top: 20px; color: #afbed2; }
+.auth-switch button[type="button"] {
+  width: auto;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+  color: #92c5ff;
+}
+.auth-switch button[type="button"]:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
