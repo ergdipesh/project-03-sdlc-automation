@@ -103,6 +103,11 @@ class VectorStore:
                 info["chunks"] += 1
             return out
 
+    def all_chunks(self, filters: dict | None = None) -> list[Chunk]:
+        """A consistent source snapshot; full-document processing must not use top-k search."""
+        with self._lock:
+            return [Chunk(c.id, c.text, c.metadata.copy()) for c in self.chunks if self._match(c.metadata, filters)]
+
     @staticmethod
     def _match(meta: dict, filters: dict | None) -> bool:
         return all(meta.get(k) in (v if isinstance(v, (list, tuple, set)) else [v])

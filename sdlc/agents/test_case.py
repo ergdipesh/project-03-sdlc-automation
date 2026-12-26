@@ -31,4 +31,9 @@ class TestCaseAgent(BaseAgent):
         # Never silently reassign an unrelated/orphaned case to the current story.
         if proposal.story_id != story.id or any(i >= len(story.acceptance_criteria) for i in proposal.covers):
             return None
-        return TestCase(**(proposal.model_dump() | {"id": f"TC-{n:03d}", "sources": story.sources}))
+        requirement_ids = list(dict.fromkeys(rid for i in proposal.covers
+                                              for rid in (story.criterion_requirement_ids[i]
+                                                          if story.criterion_requirement_ids else [])))
+        criterion_ids = [story.criterion_ids[i] for i in dict.fromkeys(proposal.covers)] if story.criterion_ids else []
+        return TestCase(**(proposal.model_dump() | {"id": f"TC-{n:03d}", "sources": story.sources,
+                                                  "requirement_ids": requirement_ids, "criterion_ids": criterion_ids}))

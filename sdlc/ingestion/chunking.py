@@ -23,7 +23,7 @@ def chunk_sections(sections: list[Section], doc_name: str, doc_type: str = "BRD"
     chunks: list[Chunk] = []
     doc_id = document_id(doc_name)
     revision = uuid.uuid4().hex
-    for sec in sections:
+    for section_index, sec in enumerate(sections):
         words = sec.text.split()
         if not words:
             continue
@@ -36,7 +36,8 @@ def chunk_sections(sections: list[Section], doc_name: str, doc_type: str = "BRD"
             chunks.append(Chunk(
                 id=f"{doc_id}-{revision}-{n:04d}",
                 text=" ".join(window),
-                metadata={"doc": doc_name, "doc_id": doc_id, "doc_type": doc_type, "section": sec.title, "page": sec.page},
+                metadata={"doc": doc_name, "doc_id": doc_id, "doc_type": doc_type, "section": sec.title, "page": sec.page,
+                          "section_index": section_index, "word_start": start},
             ))
             if start + max_words >= len(words):
                 break

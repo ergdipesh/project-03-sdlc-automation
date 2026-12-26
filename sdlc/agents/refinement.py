@@ -5,7 +5,7 @@ from .test_case import TestCaseAgent
 INSTR = (
     "Review the stories and tests in INPUT_JSON against CONTEXT. Close the gaps in 'uncovered'. "
     "You may clarify story title/as_a/i_want/so_that only. Keep acceptance_criteria EXACTLY unchanged, "
-    "including order, and preserve ids, priorities and sources. Do not delete stories. Output JSON: "
+    "including order, and preserve ids, priorities, sources, requirement_ids, criterion_ids and criterion_requirement_ids. Do not delete stories. Output JSON: "
     '{"stories":[full revised stories with SAME ids],"added_test_cases":[same shape as test cases],'
     '"notes":["what you changed"]}.'
 )
@@ -14,7 +14,7 @@ INSTR = (
 class RefinementAgent(BaseAgent):
     name = "RefinementAgent"
 
-    def run(self, stories: list[UserStory], cases: list[TestCase], uncovered: list[dict], context: str):
+    def run(self, stories: list[UserStory], cases: list[TestCase], uncovered: list[dict], context: str, used_case_ids: set[str] | None = None):
         payload = {"stories": [s.model_dump() for s in stories], "test_cases": [c.model_dump() for c in cases],
                    "uncovered": uncovered}
         data = self._ask("refine", INSTR, context, payload, RefinementResponse,
@@ -32,16 +32,18 @@ class RefinementAgent(BaseAgent):
                 notes.append(f"Ignored unknown story {proposal.id}.")
                 continue
             if (proposal.acceptance_criteria != old.acceptance_criteria or proposal.sources != old.sources
-                    or proposal.priority != old.priority):
+                    or proposal.priority != old.priority or proposal.requirement_ids != old.requirement_ids
+                    or proposal.criterion_ids != old.criterion_ids
+                    or proposal.criterion_requirement_ids != old.criterion_requirement_ids):
                 rejected.add(proposal.id)
-                notes.append(f"Preserved {old.id}: criteria, sources and priority cannot change during refinement.")
+                notes.append(f"Preserved {old.id}: criteria, sources, requirement links and priority cannot change during refinement.")
                 continue
             revisions[old.id] = proposal
         # Iterate originals so an incomplete response can never delete or reorder stories.
         revised = [revisions.get(s.id, s) if s.id not in rejected else s for s in stories]
         revised_by_id = {s.id: s for s in revised}
         new_cases = []
-        used_ids = {c.id for c in cases}
+        used_ids = {c.id for c in cases} | (used_case_ids or set())
         next_index = 1
         for proposal in data.added_test_cases:
             story = revised_by_id.get(proposal.story_id)
