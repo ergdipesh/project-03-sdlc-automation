@@ -1,0 +1,100 @@
+"""Local, single-process classroom authentication."""
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import threading
+import time
+from pathlib import Path
+
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, SecretStr
+
+router = APIRouter(prefix="/auth", tags=["authentication"])
+bearer = HTTPBearer(auto_error=False)
+# A fresh signing key on restart also invalidates all previous sessions.
+_key = secrets.token_bytes(32)
+_lock = threading.Lock()
+_revoked: dict[str, int] = {}
+_iterations = 600_000
+
+
+class Login(BaseModel):
+    username: str
+    password: SecretStr
+
+
+def _derive(password: str, salt: str, iterations: int) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), iterations).hex()
+
+
+def _users():
+    path = Path(os.getenv("DATA_DIR", "./data")) / "users.json"
+    with _lock:
+        if not path.exists():
+            username = os.getenv("DEMO_USERNAME", "demo")
+            password = os.getenv("DEMO_PASSWORD", "classroom")
+            if not username.strip() or not password:
+                raise HTTPException(503, "Configure demo credentials first")
+            salt = secrets.token_hex(16)
+            record = {"salt": salt, "iterations": _iterations,
+                      "pbkdf2_sha256": _derive(password, salt, _iterations)}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8") as output:
+                json.dump({username: record}, output, indent=2)
+        return json.loads(path.read_text(encoding="utf-8"))
+
+
+def unauthorized(message="Invalid or expired session"):
+    return HTTPException(401, message, headers={"WWW-Authenticate": "Bearer"})
+
+
+def require_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    if not credentials:
+        raise unauthorized()
+    try:
+        claims = jwt.decode(credentials.credentials, _key, algorithms=["HS256"],
+                            options={"require": ["sub", "iat", "exp", "jti"]})
+    except jwt.InvalidTokenError:
+        raise unauthorized() from None
+    with _lock:
+        if claims["jti"] in _revoked:
+            raise unauthorized()
+    return claims
+
+
+@router.post("/login")
+def login(data: Login, response: Response):
+    users = _users()
+    record = users.get(data.username)
+    # Perform the same expensive check for unknown usernames.
+    candidate = record or next(iter(users.values()))
+    digest = _derive(data.password.get_secret_value(), candidate["salt"], candidate["iterations"])
+    if not hmac.compare_digest(digest, candidate["pbkdf2_sha256"]) or not record:
+        raise unauthorized("Invalid username or password")
+    now = int(time.time())
+    expiry = now + 60 * int(os.getenv("JWT_MINUTES", "60"))
+    if expiry <= now:
+        raise HTTPException(503, "JWT_MINUTES must be positive")
+    claims = {"sub": data.username, "iat": now, "exp": expiry, "jti": secrets.token_hex(16)}
+    response.headers["Cache-Control"] = "no-store"
+    return {"access_token": jwt.encode(claims, _key, algorithm="HS256"), "token_type": "bearer",
+            "username": data.username, "expires_at": expiry}
+
+
+@router.get("/me")
+def current_user(claims=Depends(require_user)):
+    return {"username": claims["sub"], "expires_at": claims["exp"]}
+
+
+@router.post("/logout")
+def logout(claims=Depends(require_user)):
+    now = time.time()
+    with _lock:
+        for token in [key for key, expiry in _revoked.items() if expiry <= now]:
+            del _revoked[token]
+        _revoked[claims["jti"]] = claims["exp"]
+    return {"logged_out": True}

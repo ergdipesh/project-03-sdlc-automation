@@ -20,6 +20,13 @@ Copy-Item .env.example .env
 The default `.env` uses `LLM_PROVIDER=mock` and `EMBEDDING_BACKEND=hashing`, so the complete
 offline workflow runs without API keys or model downloads.
 
+Build React from the repository root before starting the API (also after UI changes).
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+```
+
 ### 2. Run the API and workbench
 
 Terminal 1:
@@ -41,6 +48,31 @@ Open:
 - API documentation: http://127.0.0.1:8000/docs
 - React workbench: http://127.0.0.1:8000/
 - React workbench alias: http://127.0.0.1:8000/workbench/
+
+### Classroom sign-in
+
+Sign in to React or Streamlit with **demo** / **classroom** for the local demo.
+Set `DEMO_USERNAME` and `DEMO_PASSWORD` in the backend environment or local
+`.env` before the first login attempt. The simple .env reader treats # as a comment.
+Keep the server on localhost and change the public defaults before sharing access.
+
+The first login attempt creates `DATA_DIR/users.json` (default `data/users.json`)
+with a random salt and PBKDF2-HMAC-SHA256 password hash (600,000 iterations).
+Existing accounts take precedence over environment settings. To reset the demo,
+stop the API, move users.json to a private backup, change the settings and restart.
+Keep .env and user files private. All signed-in users share projects and permissions.
+The CLI operates directly on local files and relies on OS access controls.
+
+For API exercises, send JSON to `POST /auth/login` with `username` and `password`.
+Copy the returned `access_token` into Swagger's **Authorize** dialog or send
+`Authorization: Bearer <access_token>` with requests. Try `GET /auth/me`, then
+`GET /projects`, then `POST /auth/logout`. Reusing that token returns HTTP 401.
+Health, documentation, login and frontend assets remain public.
+
+React keeps its JWT in tab session storage and checks the current user on reload.
+Streamlit uses its own session. Tokens expire after `JWT_MINUTES` (default 60).
+Use one backend process. The signing key and logout revocations live in memory,
+so restarting the API signs everyone out.
 
 ### 3. Complete offline workflow
 
@@ -179,7 +211,7 @@ For SBERT retrieval, install `sentence-transformers` into the same environment a
 - The offline regression suite uses **MockLLM** and scripted responses. It checks the pipeline and failure handling, not real-model output quality.
 - Jira/TestRail connectors follow the public REST APIs but were **not run against live instances**; try a sandbox project first. The explicit `mock` target is API-compatible and writes generic legacy records to `data/exports/`; project publishing uses separate `mock_jira` and `mock_testrail` stores under `data/exports/jira/` and `data/exports/testrail/`. Unsupported integrations and missing real configuration raise explicit errors; they never silently switch providers.
 - Default embeddings are hashed n-grams (lexical), fine for demos; use sbert for true semantic search.
-- No auth on the API yet; add it before exposing it beyond localhost.
+- Classroom authentication assumes localhost and a shared workspace.
 
 ## Layout
 `sdlc/ingestion` parsing+chunking · `sdlc/rag` embeddings, store, retriever · `sdlc/agents` agents+coordinator ·
@@ -425,8 +457,8 @@ Mock results demonstrate the workflow rather than business-analysis quality. Rea
 classification and analysis can vary, and different extracted statement boundaries produce different
 ids. Findings are review suggestions, not an exhaustive consistency proof. Lexical mapping coverage
 is not semantic verification or test execution. Live providers/connectors, SBERT model downloads and
-Docker deployment are not exercised. The existing single-process local-storage and unauthenticated
-API limitations still apply. The ingestion upgrade adds openpyxl and pdfplumber; semantic models,
+Docker deployment are not exercised. The single-process local-storage and shared-workspace
+limitations still apply. The ingestion upgrade adds openpyxl and pdfplumber; semantic models,
 OCR bindings and exact token accounting remain optional. No new orchestration framework was added.
 
 ## Structured ingestion and hybrid retrieval (Step 3)
@@ -677,7 +709,7 @@ Native Tesseract OCR and downloaded SBERT/cross-encoder weights were not exercis
 optional adapters use deterministic test doubles. PDF reading order, complex/merged/nested tables,
 handwriting and OCR quality still need corpus-specific review. DOCX pagination and OCR table layout
 are not reconstructed. Hashing embeddings are lexical, and mapped artifact coverage remains distinct
-from semantic verification. The API still has no authentication, the local index is single-process,
+from semantic verification. The local index is single-process,
 version history grows with uploads, and large corpora require further performance work. PostgreSQL,
 Redis were not introduced; the local React workbench is described below.
 
@@ -823,7 +855,7 @@ REST payload contracts using mocked transport.
 
 ### Remaining limits
 
-This is an industry-inspired local classroom project, not an authenticated multi-user deployment.
+This local classroom project uses a shared workspace with JWT sign-in.
 It has no identity provider, distributed job queue, cross-process file locking or cloud services.
 Approval invalidation is intentionally conservative. Semantic review is model-assisted and mock mode
 never claims semantic verification. Native OCR/downloaded optional models and live Jira/TestRail still

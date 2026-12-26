@@ -10,6 +10,7 @@ def test_streamlit_requirements_analysis_and_document_generation(client, coord, 
 
     class Response:
         def __init__(self, response):
+            self.status_code = response.status_code
             self.response, self.ok, self.text = response, response.is_success, response.text
         def json(self):
             return self.response.json()
@@ -19,6 +20,9 @@ def test_streamlit_requirements_analysis_and_document_generation(client, coord, 
     monkeypatch.setattr("requests.get", lambda url, **kwargs: Response(client.get(urlsplit(url).path)))
     monkeypatch.setattr("requests.post", lambda url, **kwargs: Response(client.post(urlsplit(url).path, json=kwargs.get("json"))))
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app_streamlit.py"), default_timeout=30).run()
+    app.text_input[0].set_value("teacher")
+    app.text_input[1].set_value("lesson-secret")
+    app.button[0].click().run()
     assert not app.exception
     app.selectbox(key="extract_doc").select("requirements_review.md").run()
     app.button(key="extract_requirements").click().run()
@@ -43,6 +47,7 @@ def test_streamlit_hybrid_search_versions_and_evaluation_controls(client, coord,
     calls = []
     class Response:
         def __init__(self, response):
+            self.status_code = response.status_code
             self.response, self.ok, self.text = response, response.is_success, response.text
         def json(self):
             return self.response.json()
@@ -59,6 +64,9 @@ def test_streamlit_hybrid_search_versions_and_evaluation_controls(client, coord,
     monkeypatch.setattr("requests.get", get)
     monkeypatch.setattr("requests.post", post)
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app_streamlit.py"), default_timeout=30).run()
+    app.text_input[0].set_value("teacher")
+    app.text_input[1].set_value("lesson-secret")
+    app.button[0].click().run()
     app.selectbox(key="search_retrieval").select("keyword").run()
     app.text_input(key="search_requirement_ref").set_value("FR-5").run()
     app.text_input(key="search_query").set_value("FR-5").run()

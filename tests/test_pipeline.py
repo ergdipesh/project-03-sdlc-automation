@@ -56,13 +56,8 @@ def test_reupload_replaces_doc(coord):
     assert len(coord.store.chunks) == before
 
 
-def test_api(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    from fastapi.testclient import TestClient
-
-    from sdlc import api
-    api.coord = Coordinator(Settings(data_dir=tmp_path))
-    c = TestClient(api.app)
+def test_api(client):
+    c = client
     with open("sample_docs/sample_brd.md", "rb") as f:
         assert c.post("/documents", files={"file": ("brd.md", f)}, data={"doc_type": "BRD"}).json()["chunks"] > 0
     run = c.post("/generate", json={"query": "login lock", "max_stories": 3}).json()

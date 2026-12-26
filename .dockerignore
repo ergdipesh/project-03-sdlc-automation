@@ -1,0 +1,5 @@
+.env
+.venv
+.git
+**/users.json
+frontend/node_modules

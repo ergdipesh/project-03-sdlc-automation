@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import { ProtectedRoute, authorizedFetch } from "./auth";
 type Artifact = { id: string; [key: string]: unknown };
 type Project = {
   id: string;
@@ -41,7 +42,7 @@ async function api<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await authorizedFetch(path, {
     method,
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -62,7 +63,7 @@ async function api<T>(
   }
   return response.json();
 }
-function App() {
+function App({ username, logout }: { username: string; logout: () => void }) {
   const [theme, setTheme] = useState<"dark" | "light">(
     () => (localStorage.getItem("sdlc-theme") === "light" ? "light" : "dark"),
   );
@@ -191,7 +192,7 @@ function App() {
       const body = new FormData();
       body.append("file", file);
       body.append("doc_type", "BRD");
-      const response = await fetch(base + "/documents", {
+      const response = await authorizedFetch(base + "/documents", {
         method: "POST",
         body,
       });
@@ -251,7 +252,8 @@ function App() {
             </button>
           ))}
         </nav>
-        <small>Local JSON storage ? Offline mock available</small>
+        <small>Local JSON storage · Offline mock available</small>
+        <button onClick={logout}>Sign out · {username}</button>
       </aside>
       <main>
         <header>
@@ -727,6 +729,6 @@ function App() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <ProtectedRoute>{(session) => <App {...session} />}</ProtectedRoute>
   </React.StrictMode>,
 );

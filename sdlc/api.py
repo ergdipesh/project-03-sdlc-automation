@@ -5,10 +5,11 @@ import tempfile
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, Path as PathParam, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Path as PathParam, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from .auth import require_user, router as auth_router
 from .agents.base import LLMResponseError
 from .agents.coordinator import Coordinator
 from .ingestion.chunking import document_id
@@ -19,6 +20,8 @@ from .validation import (AnalyzeRequest, DocType, GenerateRequest, Limit, Requir
                          metadata_filters, retrieval_options)
 
 app = FastAPI(title="AI SDLC Automation", version="1.0")
+app.include_router(auth_router)
+protected = APIRouter(dependencies=[Depends(require_user)])
 coord = Coordinator()
 
 
@@ -52,7 +55,7 @@ def health():
             "context_token_budget": coord.s.context_token_budget, "ocr_enabled": coord.s.ocr_enabled}
 
 
-@app.post("/documents")
+@protected.post("/documents")
 def upload(file: UploadFile = File(...), doc_type: DocType = Form("BRD"), ocr: bool | None = Form(None)):
     if not file.filename or not file.filename.strip():
         raise HTTPException(400, "A document filename is required")
@@ -69,17 +72,17 @@ def upload(file: UploadFile = File(...), doc_type: DocType = Form("BRD"), ocr: b
             "doc_id": document_id(file.filename), "details": coord.store.docs().get(file.filename, {})}
 
 
-@app.get("/documents")
+@protected.get("/documents")
 def list_docs():
     return coord.store.docs()
 
 
-@app.delete("/documents/{name}")
+@protected.delete("/documents/{name}")
 def delete_doc(name: str):
     return {"removed_chunks": coord.store.delete_doc(name)}
 
 
-@app.get("/documents/{name}/versions")
+@protected.get("/documents/{name}/versions")
 def document_versions(name: str):
     versions = coord.store.versions(name)
     if not versions:
@@ -87,7 +90,7 @@ def document_versions(name: str):
     return versions
 
 
-@app.get("/sources/{chunk_id}")
+@protected.get("/sources/{chunk_id}")
 def get_source(chunk_id: str):
     chunk = coord.store.get_chunk(chunk_id)
     if chunk is None:
@@ -95,7 +98,7 @@ def get_source(chunk_id: str):
     return {"chunk_id": chunk.id, "text": chunk.text, "metadata": chunk.metadata}
 
 
-@app.post("/search")
+@protected.post("/search")
 def search(req: SearchReq):
     try:
         hits = coord.retriever.retrieve(req.query, k=req.k, filters=metadata_filters(req), **retrieval_options(req))
@@ -105,7 +108,7 @@ def search(req: SearchReq):
         raise HTTPException(422, str(error))
 
 
-@app.post("/retrieval/evaluate")
+@protected.post("/retrieval/evaluate")
 def evaluate_retrieval(req: EvaluateReq):
     from .rag.evaluation import evaluate_fixture
     try:
@@ -114,7 +117,7 @@ def evaluate_retrieval(req: EvaluateReq):
         raise HTTPException(422, str(error))
 
 
-@app.post("/requirements/extract", response_model=RequirementReport)
+@protected.post("/requirements/extract", response_model=RequirementReport)
 def extract_requirements(req: RequirementRequest):
     filters = metadata_filters(req)
     try:
@@ -125,7 +128,7 @@ def extract_requirements(req: RequirementRequest):
         raise HTTPException(502, str(e))
 
 
-@app.post("/requirements/analyze", response_model=RequirementAnalysisReport)
+@protected.post("/requirements/analyze", response_model=RequirementAnalysisReport)
 def analyze_requirements(req: AnalyzeReq):
     try:
         return coord.analyze_requirements(req.requirements)
@@ -135,7 +138,7 @@ def analyze_requirements(req: AnalyzeReq):
         raise HTTPException(502, str(e))
 
 
-@app.post("/generate")
+@protected.post("/generate")
 def generate(req: GenerateReq):
     try:
         filters = metadata_filters(req)
@@ -147,7 +150,7 @@ def generate(req: GenerateReq):
         raise HTTPException(502, str(e))
 
 
-@app.get("/runs/{run_id}")
+@protected.get("/runs/{run_id}")
 def get_run(run_id: RunId):
     try:
         return coord.load_run(run_id)
@@ -155,7 +158,7 @@ def get_run(run_id: RunId):
         raise HTTPException(404, "run not found")
 
 
-@app.get("/runs/{run_id}/export/{kind}", response_class=PlainTextResponse)
+@protected.get("/runs/{run_id}/export/{kind}", response_class=PlainTextResponse)
 def export_csv(run_id: RunId, kind: str):
     run = get_run(run_id)
     if kind == "stories":
@@ -177,19 +180,20 @@ def export_csv(run_id: RunId, kind: str):
     return to_csv(rows)
 
 
-@app.post("/push")
+@protected.post("/push")
 def push(req: PushReq):
     raise HTTPException(409, "Direct publishing is disabled. Use project artifact review and approved publishing.")
 
 
-@app.post("/feedback")
+@protected.post("/feedback")
 def feedback(req: FeedbackReq):
     coord.long.remember(req.text, kind="feedback")
     return {"stored": True}
 
 
 from .workbench_api import router as workbench_router
-app.include_router(workbench_router)
+protected.include_router(workbench_router)
+app.include_router(protected)
 
 from fastapi.staticfiles import StaticFiles
 _frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"

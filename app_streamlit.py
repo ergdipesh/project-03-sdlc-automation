@@ -10,10 +10,41 @@ API = os.getenv("API_URL", "http://localhost:8000")
 st.set_page_config(page_title="AI SDLC Automation", layout="wide")
 st.title("AI-Powered SDLC Automation")
 
+if "token" not in st.session_state:
+    with st.form("login", clear_on_submit=True):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        if st.form_submit_button("Sign in"):
+            try:
+                result = requests.post(f"{API}/auth/login", json={"username": username, "password": password}, timeout=10)
+                if result.ok:
+                    st.session_state.token = result.json()["access_token"]
+                    st.rerun()
+                st.error("Sign-in failed. Check your credentials.")
+            except requests.RequestException:
+                st.error("Cannot reach the API.")
+    st.stop()
+
+
+def authenticated(method, url, **kwargs):
+    response = method(url, headers={"Authorization": "Bearer " + st.session_state.token}, **kwargs)
+    if response.status_code == 401:
+        st.session_state.clear()
+        st.rerun()
+    return response
+
+
+if st.sidebar.button("Sign out"):
+    try:
+        authenticated(requests.post, f"{API}/auth/logout", timeout=5)
+    finally:
+        st.session_state.clear()
+        st.rerun()
+
 try:
-    health = requests.get(f"{API}/health", timeout=5)
+    health = authenticated(requests.get, f"{API}/health", timeout=5)
     health.raise_for_status()
-    docs_response = requests.get(f"{API}/documents", timeout=10)
+    docs_response = authenticated(requests.get, f"{API}/documents", timeout=10)
     docs_response.raise_for_status()
     documents = docs_response.json()
     st.caption(f"Backend: {health.json()}")
@@ -24,7 +55,7 @@ except requests.RequestException as error:
 
 def post(path, payload):
     try:
-        response = requests.post(f"{API}{path}", json=payload, timeout=300)
+        response = authenticated(requests.post, f"{API}{path}", json=payload, timeout=300)
         if not response.ok:
             st.error(response.json().get("detail", response.text))
             return None
@@ -118,18 +149,18 @@ with t1:
     if files and st.button("Ingest"):
         for file in files:
             try:
-                response = requests.post(f"{API}/documents", files={"file": (file.name, file.getvalue())},
+                response = authenticated(requests.post, f"{API}/documents", files={"file": (file.name, file.getvalue())},
                                          data={"doc_type": dtype, "ocr": str(ocr).lower()}, timeout=120)
                 st.write(file.name, response.json())
                 if response.ok:
-                    documents = requests.get(f"{API}/documents", timeout=10).json()
+                    documents = authenticated(requests.get, f"{API}/documents", timeout=10).json()
             except (requests.RequestException, ValueError) as error:
                 st.error(str(error))
     st.json(documents)
     selected_version_doc = st.selectbox("Inspect document versions", ["Select a document"] + list(documents), key="versions_doc")
     if selected_version_doc != "Select a document" and st.button("Show versions", key="show_versions"):
         try:
-            response = requests.get(f"{API}/documents/{selected_version_doc}/versions", timeout=30)
+            response = authenticated(requests.get, f"{API}/documents/{selected_version_doc}/versions", timeout=30)
             response.raise_for_status()
             st.json(response.json())
         except requests.RequestException as error:
@@ -233,7 +264,7 @@ with t4:
     else:
         for kind in ("stories", "test_cases", "requirements", "findings", "traceability"):
             try:
-                response = requests.get(f"{API}/runs/{run['run_id']}/export/{kind}", timeout=30)
+                response = authenticated(requests.get, f"{API}/runs/{run['run_id']}/export/{kind}", timeout=30)
                 response.raise_for_status()
                 st.download_button(f"Download {kind}.csv", response.text, f"{run['run_id']}_{kind}.csv")
             except requests.RequestException as error:
