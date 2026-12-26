@@ -1,5 +1,126 @@
 # AI-Powered SDLC Automation System (Module 18)
 
+## Reviewed execution quick start
+
+This repository is a local, classroom-friendly requirements-first SDLC workbench. It does not
+require PostgreSQL, Redis, Celery, a cloud vector database or container orchestration for the
+normal workflow.
+
+### 1. Install and configure
+
+Windows PowerShell:
+
+```powershell
+cd C:\Users\Sunny\project-03-sdlc-automation
+uv venv --python 3.11
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+Copy-Item .env.example .env
+```
+
+The default `.env` uses `LLM_PROVIDER=mock` and `EMBEDDING_BACKEND=hashing`, so the complete
+offline workflow runs without API keys or model downloads.
+
+### 2. Run the API and workbench
+
+Terminal 1:
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn sdlc.api:app --host 127.0.0.1 --port 8000
+```
+
+Terminal 2:
+
+```powershell
+$env:API_URL = "http://127.0.0.1:8000"
+.venv\Scripts\python.exe -m streamlit run app_streamlit.py --server.port 8501 --server.address 127.0.0.1
+```
+
+Open:
+
+- Workbench UI: http://127.0.0.1:8501
+- API documentation: http://127.0.0.1:8000/docs
+- Optional React workbench: http://127.0.0.1:8000/workbench
+
+### 3. Complete offline workflow
+
+1. Upload a BRD/PRD/Test document through the UI, or use the CLI:
+   ```powershell
+   .venv\Scripts\python.exe cli.py ingest sample_docs/sample_brd.md --type BRD
+   ```
+2. Generate a complete-document review snapshot:
+   ```powershell
+   .venv\Scripts\python.exe cli.py generate --mode document --doc sample_brd.md --max-stories 20
+   ```
+3. Review requirements, stories and test cases.
+4. Approve upstream requirements, then approved stories, then approved test cases.
+5. Publish from **Integrations** in mock mode. Mock Jira writes story-shaped records to
+   `data/exports/jira/`; mock TestRail writes case-shaped records to
+   `data/exports/testrail/`.
+
+Source changes invalidate downstream approval and prevent publishing until a new reviewed
+run is generated. Editing a snapshot increments its revision and clears stale approvals.
+
+## Docker alternative
+
+```powershell
+docker compose up --build
+```
+
+Docker exposes the API on port 8000 and the Streamlit UI on port 8501.
+
+## Mock versus real integrations
+
+| Target | Mock behavior | Real behavior |
+| --- | --- | --- |
+| Jira | Writes local JSON under `data/exports/jira/` | REST `POST /rest/api/3/issue` creates Jira Story issues |
+| TestRail | Writes local JSON under `data/exports/testrail/` | REST `POST /index.php?/api/v2/add_case/{section}` creates cases |
+| Generic `mock` | Legacy combined JSON export; retained for API compatibility | Not applicable |
+
+Mock publishing only demonstrates payloads and local audit persistence. It does not test
+network authentication, Jira/TestRail permissions, webhook delivery or remote cleanup.
+
+Real Jira settings:
+
+```dotenv
+JIRA_BASE_URL=https://your-domain.atlassian.net
+JIRA_EMAIL=your-account@example.com
+JIRA_API_TOKEN=...
+JIRA_PROJECT_KEY=PROJ
+```
+
+Real TestRail settings:
+
+```dotenv
+TESTRAIL_BASE_URL=https://your-domain.testrail.io
+TESTRAIL_USER=your-account@example.com
+TESTRAIL_API_KEY=...
+TESTRAIL_SECTION_ID=1
+```
+
+Use sandbox projects only. Missing real credentials produce an explicit configuration error;
+the system does not silently fall back to mock publishing. Uncertain remote outcomes are
+saved as pending/uncertain and require reconciliation after the operator verifies the target.
+
+## Sample inputs and verification
+
+- `sample_docs/sample_brd.md` - normal extraction and generation example.
+- `sample_docs/requirements_review.md` - ambiguity, duplicate, incomplete and conflicting
+  requirement exercise.
+- `sample_docs/requirements_table.xlsx` - spreadsheet ingestion example.
+
+Run the complete offline test suite:
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q --basetemp=.pytest-tmp-local
+```
+
+Run the frontend production build:
+
+```powershell
+Set-Location frontend
+npm.cmd run build
+```
+
 Upload BRD/PRD/Test documents and extract **original requirements + review findings** before
 creating **User Stories + Acceptance Criteria + Test Cases**. Requirements retain stable ids,
 source document/section/page/chunk metadata, and supporting evidence. The implementation uses

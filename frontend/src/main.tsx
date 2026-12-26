@@ -47,12 +47,18 @@ async function api<T>(
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) {
-    const value = await response.json();
-    throw Error(
-      typeof value.detail === "string"
-        ? value.detail
-        : JSON.stringify(value.detail),
-    );
+    const text = await response.text();
+    try {
+      const value = JSON.parse(text) as { detail?: unknown };
+      throw Error(
+        typeof value.detail === "string"
+          ? value.detail
+          : JSON.stringify(value.detail ?? text),
+      );
+    } catch (e) {
+      if (e instanceof Error && e.message !== text) throw e;
+      throw Error(text || `Request failed (${response.status})`);
+    }
   }
   return response.json();
 }

@@ -334,6 +334,15 @@ def test_partial_connector_configuration_errors_are_explicit(coord, monkeypatch,
         get_connector(kind, coord.s)
 
 
+def test_separate_local_mock_connectors_keep_payload_types(coord):
+    jira = get_connector("mock_jira", coord.s)
+    testrail = get_connector("mock_testrail", coord.s)
+    assert jira.name == "mock_jira"
+    assert testrail.name == "mock_testrail"
+    assert (coord.s.data_dir / "exports" / "jira").is_dir()
+    assert (coord.s.data_dir / "exports" / "testrail").is_dir()
+
+
 @pytest.mark.parametrize("endpoint, payload", [
     ("search", {"query": ""}), ("search", {"query": "   "}), ("search", {"query": 123}),
     ("search", {"query": "x" * 4001}),

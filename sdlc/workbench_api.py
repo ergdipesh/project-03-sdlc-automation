@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, UploadFile, Form, HTTPException
 from pydantic import Field
 
 from .agents.base import LLMResponseError
+from .integrations.factory import IntegrationConfigError
 from .models import Text, ValidatedModel
 from .validation import GenerateRequest
 from .workbench import Workbench
@@ -30,6 +31,8 @@ def invoke(action):
         return action()
     except FileNotFoundError as error:
         raise HTTPException(404, str(error))
+    except IntegrationConfigError as error:
+        raise HTTPException(400, str(error))
     except ValueError as error:
         raise HTTPException(409, str(error))
     except LLMResponseError as error:

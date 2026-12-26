@@ -47,7 +47,9 @@ def test_offline_complete_review_publish_and_persistence(bench):
     assert value.publish(project, run, 'jira', 'mock') == first
     cases = value.publish(project, run, 'testrail', 'mock')
     assert cases and len({p['external_id'] for p in cases}) == len(cases)
-    assert len(list((value.coordinator(project).s.data_dir / 'exports').glob('MOCK-*.json'))) == 6
+    exports = value.coordinator(project).s.data_dir / 'exports'
+    assert len(list((exports / 'jira').glob('MOCK-JIRA-*.json'))) == len(first)
+    assert len(list((exports / 'testrail').glob('MOCK-TR-*.json'))) == len(cases)
     assert value.state(project, run)['history']
     assert value.state(project, run)['publications'] == first + cases
 

@@ -5,7 +5,6 @@ are never automatically retried. Approval is a workflow decision, not an authent
 """
 import hashlib
 import json
-import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -337,27 +336,14 @@ class Workbench:
             if self.impact(project, state)["requirement_ids"]:
                 raise ValueError("Source changes require a new reviewed run before publishing")
             kind = "stories" if target == "jira" else "test_cases"
-            selected = []
-            def approved(kind, aid):
-                key = kind + ":" + aid
-                record = state["approvals"].get(key, {})
-                return record.get("action") == "approved" and record.get("version") == state["versions"].get(key)
-            for artifact in getattr(run, kind):
-                if approved(kind, artifact.id):
-                    dependencies = [("requirements", rid) for rid in artifact.requirement_ids]
-                    if kind == "test_cases":
-                        dependencies.append(("stories", artifact.story_id))
-                    if not all(approved(k, aid) for k, aid in dependencies):
-                        raise ValueError("Approve upstream requirements and stories first")
-                    selected.append(artifact)
+            selected = self._approved_artifacts(state, run, kind)
             if not selected:
                 raise ValueError("No approved artifacts to publish")
-            connector = get_connector("mock" if mode == "mock" else target, self.coordinator(project).s)
+            mock_kind = "mock_jira" if target == "jira" else "mock_testrail"
+            connector = get_connector(mock_kind if mode == "mock" else target, self.coordinator(project).s)
             results = []
             for artifact in selected:
-                fingerprint = hashlib.sha256(json.dumps(artifact.model_dump(), sort_keys=True).encode()).hexdigest()
-                destination = "mock" if mode == "mock" else (os.getenv("JIRA_BASE_URL", "") + os.getenv("JIRA_PROJECT_KEY", "") if target == "jira" else os.getenv("TESTRAIL_BASE_URL", "") + os.getenv("TESTRAIL_SECTION_ID", "1"))
-                key = f"{mode}:{target}:{kind}:{artifact.id}:{fingerprint}:" + hashlib.sha256(destination.encode()).hexdigest()[:12]
+                key = self._publication_key(state, target, mode, kind, artifact)
                 ledger = list(state["publications"])
                 for path in self.path(project).glob("artifacts/*.json"):
                     if path != self.state_path(project, run_id):
@@ -382,6 +368,32 @@ class Workbench:
                 self.save(project, state)
                 results.append(record)
             return results
+
+    @staticmethod
+    def _is_approved(state, kind, artifact_id):
+        key = f"{kind}:{artifact_id}"
+        record = state["approvals"].get(key, {})
+        return record.get("action") == "approved" and record.get("version") == state["versions"].get(key)
+
+    def _approved_artifacts(self, state, run, kind):
+        selected = []
+        for artifact in getattr(run, kind):
+            if not self._is_approved(state, kind, artifact.id):
+                continue
+            dependencies = [("requirements", rid) for rid in artifact.requirement_ids]
+            if kind == "test_cases":
+                dependencies.append(("stories", artifact.story_id))
+            if not all(self._is_approved(state, dep_kind, dep_id) for dep_kind, dep_id in dependencies):
+                raise ValueError("Approve upstream requirements and stories first")
+            selected.append(artifact)
+        return selected
+
+    @staticmethod
+    def _publication_key(state, target, mode, kind, artifact):
+        fingerprint = hashlib.sha256(json.dumps(artifact.model_dump(), sort_keys=True).encode()).hexdigest()
+        destination = "mock:" + target if mode == "mock" else "real:" + target
+        suffix = hashlib.sha256(destination.encode()).hexdigest()[:12]
+        return f"{mode}:{target}:{kind}:{artifact.id}:{fingerprint}:{suffix}"
 
     def reconcile(self, project, run_id, key, external_id, actor, confirmed_absent=False):
         with self.project_lock(project):
