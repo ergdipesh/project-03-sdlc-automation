@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Path as PathParam, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .agents.base import LLMResponseError
@@ -191,8 +191,35 @@ def feedback(req: FeedbackReq):
 from .workbench_api import router as workbench_router
 app.include_router(workbench_router)
 
-# Optional built React client; API endpoints remain registered before the static mount.
 from fastapi.staticfiles import StaticFiles
 _frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
-if _frontend.exists():
+
+
+def _frontend_file(name: str) -> FileResponse:
+    path = _frontend / name
+    if not path.is_file():
+        raise HTTPException(
+            status_code=503,
+            detail="The React frontend build is missing. Build it with: "
+            "cd frontend; npm.cmd run build",
+        )
+    return FileResponse(path)
+
+
+@app.get("/", include_in_schema=False)
+def frontend_root():
+    return _frontend_file("index.html")
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def frontend_favicon():
+    return _frontend_file("favicon.svg")
+
+
+if _frontend.is_dir():
     app.mount("/workbench", StaticFiles(directory=_frontend, html=True), name="workbench")
+else:
+    @app.get("/workbench", include_in_schema=False)
+    @app.get("/workbench/{path:path}", include_in_schema=False)
+    def missing_frontend_build(path: str = ""):
+        return _frontend_file("index.html")

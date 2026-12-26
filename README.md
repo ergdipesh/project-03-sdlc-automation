@@ -39,7 +39,8 @@ Open:
 
 - Workbench UI: http://127.0.0.1:8501
 - API documentation: http://127.0.0.1:8000/docs
-- Optional React workbench: http://127.0.0.1:8000/workbench
+- React workbench: http://127.0.0.1:8000/
+- React workbench alias: http://127.0.0.1:8000/workbench/
 
 ### 3. Complete offline workflow
 

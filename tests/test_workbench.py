@@ -282,10 +282,28 @@ def test_built_react_client_is_served_from_same_origin(client):
     if not (Path(__file__).resolve().parents[1] / 'frontend/dist/index.html').exists():
         pytest.skip('Run npm build to validate built frontend serving')
     import re
+    root = client.get('/')
     response = client.get('/workbench/')
-    assert response.status_code == 200 and '<title>SDLC Workbench</title>' in response.text
+    title = '<title>AI SDLC Workbench</title>'
+    assert root.status_code == response.status_code == 200
+    assert title in root.text and title in response.text
+    favicon = client.get('/favicon.svg')
+    assert favicon.status_code == 200
+    assert 'image/svg+xml' in favicon.headers['content-type']
+    assert '<svg' in favicon.text
+    assert client.get('/workbench/favicon.svg').status_code == 200
     for asset in re.findall(r'(?:src|href)="(/workbench/assets/[^"]+)"', response.text):
         assert client.get(asset).status_code == 200
+    assert client.get('/docs').status_code == 200
+    assert client.get('/openapi.json').status_code == 200
+
+
+def test_frontend_root_reports_missing_build(monkeypatch, tmp_path, client):
+    monkeypatch.setattr('sdlc.api._frontend', tmp_path)
+    response = client.get('/')
+    assert response.status_code == 503
+    assert 'frontend build is missing' in response.json()['detail'].lower()
+    assert 'npm.cmd run build' in response.json()['detail']
 
 
 def test_project_feedback_is_isolated(client, coord):
