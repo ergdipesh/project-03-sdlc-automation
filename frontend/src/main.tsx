@@ -252,8 +252,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
             </button>
           ))}
         </nav>
-        <small>Local JSON storage · Offline mock available</small>
-        <button onClick={logout}>Sign out · {username}</button>
+        <small>Local JSON storage<br />Offline mock available</small>
       </aside>
       <main>
         <header>
@@ -267,20 +266,31 @@ function App({ username, logout }: { username: string; logout: () => void }) {
               <option value="">Select run</option>
               {runs.map((r) => (
                 <option key={r.run_id} value={r.run_id}>
-                  {r.query} ? {r.run_id.slice(0, 8)}
+                  {r.query} · {r.run_id.slice(0, 8)}
                 </option>
               ))}
             </select>
           </label>
-          <button
-            className="theme-toggle"
-            type="button"
-            aria-label="Toggle color theme"
-            aria-pressed={theme === "light"}
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          >
-            {theme === "dark" ? "Light theme" : "Dark theme"}
-          </button>
+          <div className="account-actions">
+            <button
+              className="theme-toggle"
+              type="button"
+              aria-label="Toggle color theme"
+              aria-pressed={theme === "light"}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? "Light theme" : "Dark theme"}
+            </button>
+            <span className="account-name" title={username}>{username}</span>
+            <button type="button" className="sign-out" onClick={logout}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+                strokeLinejoin="round" aria-hidden="true">
+                <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-5-5 5 5-5 5" />
+              </svg>
+              Sign out
+            </button>
+          </div>
         </header>
         {error && (
           <div role="alert" className="error">

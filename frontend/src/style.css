@@ -200,11 +200,47 @@ header,
 
 header {
   margin-bottom: 26px;
+  flex-wrap: wrap;
+}
+
+.account-actions,
+.sign-out {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-actions {
+  max-width: 100%;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-name {
+  max-width: 15ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-left: 1px solid var(--border-strong);
+  margin-left: 6px;
+  padding-left: 14px;
+}
+
+.sign-out {
+  flex: none;
+  font-size: 12px;
+}
+
+.sign-out:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
 }
 
 header > label {
   width: min(330px, 38%);
-  margin: 0;
+  margin: 0 0 0 auto;
 }
 
 h1,
@@ -617,7 +653,18 @@ ol {
     align-items: flex-start;
   }
 
-  .theme-toggle {
+  .account-actions {
+    width: 100%;
+  }
+
+  .account-name {
+    margin-left: auto;
+    padding-left: 0;
+    border: 0;
+  }
+
+  .theme-toggle,
+  .sign-out {
     min-width: auto;
     padding: 7px 9px;
     font-size: 11px;
