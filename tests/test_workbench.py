@@ -276,6 +276,69 @@ def test_project_api_workflow(client):
     assert client.put(base+'/settings',json={'integration_mode':'mock'}).status_code == 200
 
 
+def test_delivery_flow_requires_current_approvals_and_tests(bench, monkeypatch):
+    from sdlc import delivery
+
+    value, project = bench
+    state = generate(bench, 1)
+    run = state["run"]["run_id"]
+    with pytest.raises(ValueError, match="Approve"):
+        delivery.generate(value, project, run)
+    approve_all(bench, state)
+    bundle = delivery.generate(value, project, run)
+    with pytest.raises(ValueError, match="successfully"):
+        delivery.publish(value, project, run, bundle["id"])
+    tested = delivery.execute_tests(value, project, run, bundle["id"])
+    assert tested["test"]["passed"], tested["test"]["output"]
+
+    calls = []
+    monkeypatch.setenv("GITHUB_REPOSITORY", "example/classroom")
+    monkeypatch.setenv("GITHUB_BASE_BRANCH", "main")
+    monkeypatch.setenv("GITHUB_TOKEN", "fixture")
+    replies = iter([
+        (200, []), (404, None), (200, {"object": {"sha": "parent"}}),
+        (200, {"tree": {"sha": "base-tree"}}), (201, {"sha": "new-tree"}),
+        (201, {"sha": "commit"}), (201, {}),
+        (201, {"number": 1, "html_url": "https://github.com/example/classroom/pull/1"}),
+    ])
+
+    def request(method, url, **kwargs):
+        import requests
+
+        calls.append((method, url, kwargs.get("json")))
+        status, body = next(replies)
+        response = requests.Response()
+        response.status_code = status
+        response._content = json.dumps(body).encode()
+        return response
+
+    monkeypatch.setattr("requests.request", request)
+    assert delivery.publish(value, project, run, bundle["id"])["pull_request"]["number"] == 1
+    assert calls[-1][2]["draft"] is True
+    assert len(calls[4][2]["tree"]) == 2
+    delivery.publish(value, project, run, bundle["id"])
+    assert len(calls) == 8
+    first = state["run"]["requirements"][0]["id"]
+    value.decide(project, run, "requirements", first, "rejected",
+                 state["revision"], "Teacher", "Recheck")
+    with pytest.raises(ValueError, match="Approve"):
+        delivery.execute_tests(value, project, run, bundle["id"])
+
+
+def test_incident_api_records_authenticated_timeline(client):
+    project = client.post("/projects", json={"name": "Incident classroom"}).json()["id"]
+    path = f"/projects/{project}/incidents"
+    response = client.post(path, json={"title": "Export unavailable", "severity": "SEV2", "details": "Observed in staging"})
+    assert response.status_code == 201
+    incident = response.json()[0]
+    updated = client.patch(f"{path}/{incident['id']}", json={"status": "resolved", "note": "Service recovered"})
+    assert updated.status_code == 200
+    history = client.get(path).json()[0]["history"]
+    assert [entry["status"] for entry in history] == ["open", "resolved"]
+    assert all(entry["actor"] == "teacher" for entry in history)
+    assert client.patch(f"{path}/{incident['id']}", json={"status": "investigating", "note": "Stale update"}).status_code == 409
+
+
 def test_selected_test_regeneration_preserves_sibling_case(bench):
     value, project = bench
     state = generate(bench,1)

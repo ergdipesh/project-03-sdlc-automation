@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import { ProtectedRoute, authorizedFetch } from "./auth";
+import { Delivery, Incidents } from "./delivery";
 type Artifact = { id: string; [key: string]: unknown };
 type Project = {
   id: string;
@@ -36,6 +37,8 @@ const tabs = [
   "Integrations",
   "History",
   "Settings",
+  "Delivery",
+  "Incidents",
 ];
 async function api<T>(
   path: string,
@@ -694,6 +697,10 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                 ))}
               </section>
             )}
+            {tab === "Delivery" && (runId
+              ? <Delivery key={runBase} api={api} path={runBase + "/delivery"} />
+              : <section>Select a workflow snapshot to generate a delivery bundle.</section>)}
+            {tab === "Incidents" && <Incidents key={base} api={api} path={base + "/incidents"} />}
             {tab === "Settings" && (
               <section>
                 <h2>Project settings</h2>

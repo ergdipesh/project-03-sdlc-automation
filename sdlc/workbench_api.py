@@ -4,10 +4,12 @@ from pathlib import Path
 from threading import RLock
 from typing import Literal
 
-from fastapi import APIRouter, File, UploadFile, Form, HTTPException
+from fastapi import APIRouter, Depends, File, UploadFile, Form, HTTPException
 from pydantic import Field
 
 from .agents.base import LLMResponseError
+from .auth import require_user
+from . import delivery
 from .integrations.factory import IntegrationConfigError
 from .models import Text, ValidatedModel
 from .validation import GenerateRequest
@@ -258,3 +260,42 @@ def feedback(project: str, req: FeedbackReq):
             service().coordinator(project).long.remember(req.text, kind="review_feedback")
             return {"stored": True}
     return invoke(remember)
+
+
+class BundleRequest(ValidatedModel):
+    bundle_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@router.get("/{project}/runs/{run}/delivery")
+def get_delivery(project: str, run: str):
+    return invoke(lambda: delivery.get_bundle(service(), project, run))
+
+
+@router.post("/{project}/runs/{run}/delivery")
+def generate_delivery(project: str, run: str):
+    return invoke(lambda: delivery.generate(service(), project, run))
+
+
+@router.post("/{project}/runs/{run}/delivery/tests")
+def test_delivery(project: str, run: str, req: BundleRequest):
+    return invoke(lambda: delivery.execute_tests(service(), project, run, req.bundle_id))
+
+
+@router.post("/{project}/runs/{run}/delivery/pull-request")
+def publish_delivery(project: str, run: str, req: BundleRequest):
+    return invoke(lambda: delivery.publish(service(), project, run, req.bundle_id))
+
+
+@router.get("/{project}/incidents")
+def list_incidents(project: str):
+    return invoke(lambda: delivery.incidents(service(), project))
+
+
+@router.post("/{project}/incidents", status_code=201)
+def create_incident(project: str, req: delivery.Incident, user=Depends(require_user)):
+    return invoke(lambda: delivery.incidents(service(), project, user["sub"], req))
+
+
+@router.patch("/{project}/incidents/{incident_id}")
+def update_incident(project: str, incident_id: str, req: delivery.IncidentUpdate, user=Depends(require_user)):
+    return invoke(lambda: delivery.incidents(service(), project, user["sub"], req, incident_id))

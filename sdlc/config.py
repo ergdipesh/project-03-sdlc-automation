@@ -30,6 +30,8 @@ def data_directory() -> Path:
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
 
 _integration_defaults = {
+    "GITHUB_REPOSITORY": "",  # owner/repository
+    "GITHUB_BASE_BRANCH": "main",
     "JIRA_BASE_URL": "",  # e.g. https://your-domain.atlassian.net
     "JIRA_PROJECT_KEY": "PROJ",
     "TESTRAIL_BASE_URL": "",  # e.g. https://your-domain.testrail.io

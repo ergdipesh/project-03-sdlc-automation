@@ -80,6 +80,27 @@ Streamlit uses its own session. Tokens expire after 60 minutes.
 Use one backend process. The signing key and logout revocations live in memory,
 so restarting the API signs everyone out.
 
+### Delivery and incidents
+
+- **Delivery** starts with a workflow snapshot whose source requirements are all approved.
+  Generate an architecture, Python intake validator, executable unittest cases and code review.
+  With a live LLM the model proposes the design and reviews the generated files. Mock mode
+  uses a fixed example and an offline checklist. The implementation is scoped to required
+  text-field validation. Review coverage against the source requirements before using it.
+- **Run tests** executes the generated tests in a temporary directory. Both files are rendered
+  from Python templates owned by this repository. Requirement edits and approval changes
+  require a current bundle before testing or publishing.
+- **Open GitHub draft PR** publishes the tested Python files under `generated/<bundle-id>/`.
+  Set `GITHUB_REPOSITORY` (owner/repo) and `GITHUB_BASE_BRANCH` in `sdlc/config.py`. Supply a
+  `GITHUB_TOKEN` in `.env` with Contents and Pull requests write access to that repository.
+  The button asks before sending the files. It creates a branch and a draft PR.
+- **Verify and package** in `.github/workflows/ci.yml` runs the app test suite, verifies generated
+  prototypes, builds React and uploads a runnable project artifact on push and manual runs.
+  Deployment to a live environment requires a separately configured target.
+- **Incidents** records severity, details and an authenticated activity timeline. Updates
+  move an incident through investigation, mitigation or resolution. Entries are manual and
+  live in the local project data directory.
+
 ### 3. Complete offline workflow
 
 1. Upload a BRD/PRD/Test document through the UI, or use the CLI:
