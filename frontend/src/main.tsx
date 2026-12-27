@@ -54,6 +54,26 @@ const tabs = [
   "Incidents",
 ] as const;
 type Tab = typeof tabs[number];
+const tabIcons: Record<Tab, string> = {
+  Documents: "M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6",
+  Search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M15 15l5 5",
+  Extract: "M4 4h16l-6 7v7l-4 2v-9z",
+  Requirements: "M4 6h3 M10 6h10 M4 12h3 M10 12h10 M4 18h3 M10 18h10",
+  Stories: "M12 6a6 6 0 0 0-5-2H3v14h4a6 6 0 0 1 5 2 6 6 0 0 1 5-2h4V4h-4a6 6 0 0 0-5 2z M12 6v14",
+  Tests: "M9 3h6 M10 3v6l-6 9a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-9V3 M7 14h10",
+  Traceability: "M5 3h4v4H5z M15 10h4v4h-4z M15 17h4v4h-4z M7 7v12h8 M7 12h8",
+  Approvals: "M3 12l5 5L21 4 M21 12v7a2 2 0 0 1-2 2H5",
+  Integrations: "M9 3v5 M15 3v5 M7 8h10v3a5 5 0 0 1-10 0z M12 16v5",
+  History: "M3 12a9 9 0 1 1 3 7 M3 6v6h6 M12 7v5l3 2",
+  Exports: "M12 3v12m-4-4 4 4 4-4 M4 15v5h16v-5",
+  Settings: "M4 6h5m4 0h7 M4 12h10m4 0h2 M4 18h3m4 0h9 M9 4v4m5 2v4m-7 2v4",
+  Delivery: "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M7 5l10 4",
+  Incidents: "M12 3 2 20h20z M12 9v5 M12 17h.01",
+};
+const sidebarMin = 200;
+const sidebarMax = 400;
+const sidebarDefault = 260;
+const clampSidebarWidth = (width: number) => Math.min(sidebarMax, Math.max(sidebarMin, width));
 const artifactKinds = ["requirements", "stories", "test_cases"] as const;
 type ArtifactKind = typeof artifactKinds[number];
 const artifactTab: Partial<Record<Tab, ArtifactKind>> = {
@@ -96,6 +116,22 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   const [theme, setTheme] = useState<"dark" | "light">(
     () => (localStorage.getItem("sdlc-theme") === "light" ? "light" : "dark"),
   );
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const stored = localStorage.getItem("sdlc-sidebar-width");
+    const width = Number(stored);
+    return stored && Number.isFinite(width) ? clampSidebarWidth(width) : sidebarDefault;
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem("sdlc-sidebar-collapsed") === "true",
+  );
+  const [resizing, setResizing] = useState(false);
+  const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+  useEffect(() => {
+    if (!resizing) localStorage.setItem("sdlc-sidebar-width", String(sidebarWidth));
+  }, [sidebarWidth, resizing]);
+  useEffect(() => {
+    localStorage.setItem("sdlc-sidebar-collapsed", String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
   const [projects, setProjects] = useState<Project[]>([]),
     [project, setProject] = useState(""),
     [name, setName] = useState(""),
@@ -222,56 +258,108 @@ function App({ username, logout }: { username: string; logout: () => void }) {
     return state?.run[kind] ?? [];
   }
   return (
-    <div className="shell">
-      <aside>
-        <div className="brand">
-          SDLC<span>Requirements to reviewed delivery</span>
-        </div>
-        <label>
-          Project
-          <select
-            value={project}
-            onChange={(e) => {
-              settingsDirty.current = false;
-              submittedJob.current = null;
-              setRunId("");
-              setProject(e.target.value);
-            }}
-          >
-            <option value="">Select project</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="create">
-          <input
-            aria-label="New project name"
-            placeholder="New project name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button disabled={!name.trim() || busy} onClick={() => void create()}>
-            Create
+    <div className="shell" data-sidebar-collapsed={sidebarCollapsed} data-sidebar-resizing={resizing}
+      style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}>
+      <aside id="workbench-sidebar" aria-label="Workbench sidebar">
+        <div className="sidebar-top">
+          <div className="brand" hidden={sidebarCollapsed}>
+            SDLC<span>Requirements to reviewed delivery</span>
+          </div>
+          <button type="button" className="sidebar-toggle" aria-expanded={!sidebarCollapsed}
+            aria-controls="sidebar-controls" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 5h16v14H4z M9 5v14" />
+              <path d={sidebarCollapsed ? "m13 9 3 3-3 3" : "m16 9-3 3 3 3"} />
+            </svg>
           </button>
         </div>
-        <nav>
-          {tabs.map((t) => (
-            <button
-              className={tab === t ? "active" : ""}
-              onClick={() => {
-                setEditing(null);
-                setTab(t);
-              }}
-              key={t}
-            >
-              {t}
-            </button>
-          ))}
-        </nav>
-        <small>Local JSON storage<br />Offline mock available</small>
+        <div className="sidebar-scroll">
+          <div id="sidebar-controls" hidden={sidebarCollapsed}>
+            <label>
+              Project
+              <select
+                value={project}
+                onChange={(e) => {
+                  settingsDirty.current = false;
+                  submittedJob.current = null;
+                  setRunId("");
+                  setProject(e.target.value);
+                }}
+              >
+                <option value="">Select project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="create">
+              <input
+                aria-label="New project name"
+                placeholder="New project name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <button disabled={!name.trim() || busy} onClick={() => void create()}>
+                Create
+              </button>
+            </div>
+          </div>
+          <nav aria-label="Workbench navigation">
+            {tabs.map((t) => (
+              <button
+                className={tab === t ? "active" : ""}
+                aria-current={tab === t ? "page" : undefined}
+                aria-label={t}
+                title={sidebarCollapsed ? t : undefined}
+                onClick={() => {
+                  setEditing(null);
+                  setTab(t);
+                }}
+                key={t}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={tabIcons[t]} />
+                </svg>
+                {!sidebarCollapsed && <span>{t}</span>}
+              </button>
+            ))}
+          </nav>
+          <small hidden={sidebarCollapsed}>Local JSON storage<br />Offline mock available</small>
+        </div>
+        {!sidebarCollapsed && <div className="sidebar-resize" role="separator" tabIndex={0}
+          aria-label="Resize sidebar" aria-orientation="vertical" aria-controls="workbench-sidebar"
+          aria-valuemin={sidebarMin} aria-valuemax={sidebarMax} aria-valuenow={sidebarWidth}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || drag.current) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: sidebarWidth };
+            setResizing(true);
+          }}
+          onPointerMove={(event) => {
+            const start = drag.current;
+            if (start?.pointerId === event.pointerId) {
+              setSidebarWidth(clampSidebarWidth(start.startWidth + event.clientX - start.startX));
+            }
+          }}
+          onLostPointerCapture={(event) => {
+            if (drag.current?.pointerId !== event.pointerId) return;
+            drag.current = null;
+            setResizing(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Home") setSidebarWidth(sidebarMin);
+            else if (event.key === "End") setSidebarWidth(sidebarMax);
+            else if (event.key === "ArrowLeft") setSidebarWidth((width) => clampSidebarWidth(width - 10));
+            else if (event.key === "ArrowRight") setSidebarWidth((width) => clampSidebarWidth(width + 10));
+            else return;
+            event.preventDefault();
+          }} />}
       </aside>
       <main>
         <header>
