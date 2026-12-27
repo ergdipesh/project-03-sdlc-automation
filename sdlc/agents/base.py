@@ -5,7 +5,7 @@ from ..telemetry import record
 from pydantic import BaseModel
 
 from ..config import Settings
-from ..llm import LLM, extract_json
+from ..llm import LLM, OpenAILLM, extract_json
 from ..rag.tokens import TokenCounter
 from ..memory import LongTermMemory, ShortTermMemory
 
@@ -25,7 +25,7 @@ class BaseAgent:
         self.tokens = TokenCounter(self.settings.token_backend, self.settings.tokenizer_encoding)
 
     def _ask(self, task: str, instructions: str, context: str, payload: dict,
-             schema: type[BaseModel], recall_query: str = "") -> BaseModel:
+             schema: type[BaseModel], recall_query: str = "", *, structured: bool = False) -> BaseModel:
         conventions = self.long.recall(recall_query or instructions, k=3)
         prompt = (
             f"TASK: {task}\n{instructions}\n\n"
@@ -34,12 +34,13 @@ class BaseAgent:
             f"CONTEXT:\n{context or '(none)'}\n\n"
             f"INPUT_JSON:\n{json.dumps(payload, ensure_ascii=False)}"
         )
+        response_options = {"schema": schema} if structured and isinstance(self.llm, OpenAILLM) else {}
         for _ in range(2):
             if self.tokens.count(SYSTEM + prompt) + self.settings.llm_output_tokens > self.settings.llm_context_tokens:
                 raise LLMResponseError("Prompt exceeds the configured model token budget; source requirements were not truncated")
             started = time.perf_counter()
             try:
-                raw = self.llm.complete(SYSTEM, prompt, max_tokens=self.settings.llm_output_tokens)
+                raw = self.llm.complete(SYSTEM, prompt, max_tokens=self.settings.llm_output_tokens, **response_options)
                 record(self.name, time.perf_counter() - started, self.tokens.count(SYSTEM + prompt), self.tokens.count(raw), True)
             except Exception as error:
                 record(self.name, time.perf_counter() - started, self.tokens.count(SYSTEM + prompt), 0, False)

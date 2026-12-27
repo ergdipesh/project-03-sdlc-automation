@@ -791,6 +791,10 @@ is intentionally disabled with 409: every publish operation must use the project
 - **Settings → Reviewer feedback** saves guidance to project-scoped long-term memory for future runs.
   Existing workflow artifacts also have source inspection under **Traceability and supporting evidence**.
 
+If AI quality review cannot complete, the workbench saves the generated snapshot and marks
+unchecked criteria as **Needs manual review**. Use **Traceability → Retry AI review** to retry
+the review without regenerating requirements, stories or test cases. Human approval is still required.
+
 ### Classroom workflow
 
 1. Create a project and upload BRD/PRD documents. Each project has its own index, feedback memory,

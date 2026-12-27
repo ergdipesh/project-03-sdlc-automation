@@ -29,10 +29,16 @@ class OpenAILLM(LLM):
 
         self.client, self.model = OpenAI(timeout=LLM_TIMEOUT_SECONDS, max_retries=0), model
 
-    def complete(self, system, prompt, max_tokens=4000):
+    def complete(self, system, prompt, max_tokens=4000, *, schema=None):
+        options = {}
+        if schema is not None:
+            options["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": schema.__name__, "strict": True, "schema": schema.model_json_schema()},
+            }
         r = self.client.chat.completions.create(
             model=self.model, max_tokens=max_tokens,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}])
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}], **options)
         return r.choices[0].message.content or ""
 
 

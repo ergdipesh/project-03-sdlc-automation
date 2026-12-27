@@ -121,7 +121,9 @@ class Workbench:
                 run = coordinator.run(request.query, request.max_stories, request.k,
                     metadata_filters(request), request.max_refine_rounds, request.mode, retrieval_options(request))
                 progress("quality review")
-                review = QualityReviewAgent(coordinator.llm, ShortTermMemory(), coordinator.long).run(run)
+                review = QualityReviewAgent(coordinator.llm, ShortTermMemory(), coordinator.long).run(
+                    run, allow_incomplete=True,
+                )
                 state = dict(run=run.model_dump(), revision=1, created=time.time(), approvals={}, versions={}, history=[],
                              semantic_review=review, publications=[], metrics=dict(calls=metrics, token_counts="estimated", provider=self.settings.llm_provider, prompt_version="2",
                              latency_seconds=round(time.perf_counter() - started, 3)))
@@ -136,6 +138,8 @@ class Workbench:
 
     def job(self, project, request):
         with self.project_lock(project):
+            if not self.coordinator(project).store.docs():
+                raise ValueError("Upload a document to this project before generating a workflow.")
             return self._submit_job(project, request)
 
     def _submit_job(self, project, request):
@@ -268,7 +272,9 @@ class Workbench:
         with self.project_lock(project):
             state = self.state(project, run_id)
             coord = self.coordinator(project)
-            state["semantic_review"] = QualityReviewAgent(coord.llm, ShortTermMemory(), coord.long).run(RunResult(**state["run"]))
+            state["semantic_review"] = QualityReviewAgent(coord.llm, ShortTermMemory(), coord.long).run(
+                RunResult(**state["run"]), allow_incomplete=True,
+            )
             self.save(project, state)
             return state
 

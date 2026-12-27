@@ -221,6 +221,8 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   const base = "/projects/" + project,
     runBase = base + "/runs/" + runId;
   const kind = artifactTab[tab] ?? "stories";
+  const hasDocuments = Object.keys(documents).length > 0;
+  const needsManualReview = state?.semantic_review.method === "review_incomplete";
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("sdlc-theme", theme);
@@ -477,7 +479,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                 />
               </label>
               <button
-                disabled={busy}
+                disabled={busy || !hasDocuments}
                 onClick={() =>
                   void action(() =>
                     api<{ id: string }>(base + "/jobs", "POST", {
@@ -493,7 +495,17 @@ function App({ username, logout }: { username: string; logout: () => void }) {
               >
                 Generate workflow
               </button>
+              {!hasDocuments && <small>Upload a document in Documents to enable generation.</small>}
             </section>
+            {needsManualReview && tab !== "Traceability" && (
+              <section className="review-notice" role="status">
+                <strong>Needs manual review</strong>
+                <p>The generated snapshot is available. Some criteria still need semantic review.</p>
+                <button type="button" onClick={() => { setEditing(null); setTab("Traceability"); }}>
+                  Open quality review
+                </button>
+              </section>
+            )}
             {jobs
               .filter((j) =>
                 ["queued", "running", "failed", "interrupted"].includes(
@@ -741,12 +753,16 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                     Mock mode marks semantic entailment as unverified. Real
                     model judgments still require human review.
                   </p>
+                  {needsManualReview && <p className="review-notice" role="status">
+                    <strong>Needs manual review.</strong> Inspect the saved artifacts or retry AI review.
+                  </p>}
                   <button
+                    disabled={busy}
                     onClick={() =>
                       void action(() => api(runBase + "/review", "POST"))
                     }
                   >
-                    Review current snapshot
+                    {needsManualReview ? "Retry AI review" : "Review current snapshot"}
                   </button>
                   <pre>{JSON.stringify(state.semantic_review, null, 2)}</pre>
                 </section>

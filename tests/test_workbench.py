@@ -158,6 +158,83 @@ def test_semantic_reviewer_uses_original_requirements_and_rejects_unknown_ids(be
         agent.run(run)
 
 
+def test_invalid_ai_review_saves_job_snapshot_and_allows_retry(bench, monkeypatch):
+    value, project = bench
+    coordinator = value.coordinator(project)
+    monkeypatch.setattr(coordinator.s, "llm_provider", "openai")
+    generate_artifact = coordinator.llm.complete
+    review_succeeds = False
+    review_calls = 0
+
+    def complete(system, prompt, **kwargs):
+        nonlocal review_calls
+        if not prompt.startswith("TASK: semantic_review"):
+            return generate_artifact(system, prompt, **kwargs)
+        review_calls += 1
+        payload = json.JSONDecoder().raw_decode(prompt.split("INPUT_JSON:", 1)[1].lstrip())[0]
+        judgments = [{"test_id": test["id"], "verified": True} for test in payload["tests"]]
+        if review_succeeds:
+            for judgment in judgments:
+                judgment["reason"] = "Expected result supports the acceptance criterion."
+        return json.dumps({"judgments": judgments})
+
+    monkeypatch.setattr(coordinator.llm, "complete", complete)
+    job = value.job(project, GenerateRequest(mode="document", max_stories=1))
+    value.futures[job["id"]].result(timeout=20)
+    saved_job = value.read(value.path(project) / "jobs" / (job["id"] + ".json"))
+    assert saved_job["status"] == "completed", saved_job
+    run_id = saved_job["run_id"]
+    snapshot = value.state(project, run_id)
+    assert snapshot["run"]["stories"] and snapshot["run"]["test_cases"]
+    review = snapshot["semantic_review"]
+    assert review["method"] == "review_incomplete"
+    assert review["warning"] and review["verified_percent"] == 0
+    assert all(row["status"] != "model_verified" and not row["test_ids"] for row in review["criteria"])
+    assert review_calls == 2
+    assert not snapshot["approvals"]
+
+    review_succeeds = True
+    retried = value.review(project, run_id)
+    assert retried["semantic_review"]["method"] == "model_assisted"
+    assert retried["semantic_review"]["verified_percent"] > 0
+    assert retried["run"] == snapshot["run"]
+    assert retried["revision"] == snapshot["revision"]
+    assert not retried["approvals"]
+
+
+def test_openai_quality_review_requests_strict_schema():
+    from types import SimpleNamespace
+
+    from sdlc.agents.quality import Judgments
+    from sdlc.llm import OpenAILLM
+
+    sent = {}
+
+    def create(**kwargs):
+        sent.update(kwargs)
+        message = SimpleNamespace(content='{"judgments":[]}')
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    llm = OpenAILLM.__new__(OpenAILLM)
+    llm.model = "gpt-4o"
+    llm.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    assert llm.complete("Review", "Return JSON", schema=Judgments) == '{"judgments":[]}'
+    response_format = sent["response_format"]
+    assert response_format["type"] == "json_schema"
+    assert response_format["json_schema"]["strict"] is True
+    required = response_format["json_schema"]["schema"]["$defs"]["Judgment"]["required"]
+    assert set(required) == {"test_id", "verified", "reason"}
+
+
+def test_empty_project_rejects_generation_before_queuing(client):
+    project = client.post("/projects", json={"name": "Empty project"}).json()["id"]
+    base = f"/projects/{project}/jobs"
+    response = client.post(base, json={"mode": "document"})
+    assert response.status_code == 409
+    assert "Upload a document" in response.json()["detail"]
+    assert client.get(base).json() == []
+
+
 def test_real_jira_rest_contract_with_mocked_transport(bench, monkeypatch):
     value, project = bench
     state = generate(bench, 1)
