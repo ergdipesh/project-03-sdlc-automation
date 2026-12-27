@@ -17,7 +17,7 @@ from chromadb.config import Settings as ChromaSettings
 from ..ingestion.chunking import Chunk, document_id
 from ..validation import SearchRequest
 from .embeddings import embedding_text, normalize
-from .keyword import bm25_scores
+from .keyword import BM25Index
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,7 @@ class VectorStore:
         self._client = chromadb.EphemeralClient(settings=ChromaSettings(anonymized_telemetry=False))
         self._collection = None
         self._cleanup = None
+        self._keyword_index = BM25Index([])
         self._load(rebuild)
 
     @property
@@ -110,6 +111,7 @@ class VectorStore:
             raise ValueError("Embedding model/index mismatch. Run 'python cli.py reindex' with the desired embedding configuration.")
         else:
             self._activate_collection(self._stage_collection(self.chunks, matrix))
+            self._keyword_index = BM25Index([embedding_text(chunk) for chunk in self.chunks])
 
     def _save(self, chunks, matrix, history):
         with tempfile.NamedTemporaryFile(dir=self.dir, suffix=".npz", delete=False) as tmp:
@@ -130,16 +132,22 @@ class VectorStore:
             staged.unlink(missing_ok=True)
             raise
 
-    def _commit(self, chunks, matrix, history=None):
+    def _commit(self, chunks, matrix, history=None, progress=None):
         history = self.history if history is None else history
+        if progress:
+            progress("vector_indexing")
         collection = self._stage_collection(chunks, matrix)
         try:
+            if progress:
+                progress("bm25_indexing")
+            keyword_index = BM25Index([embedding_text(chunk) for chunk in chunks])
             self._save(chunks, matrix, history)
         except BaseException:
             if collection is not None:
                 _release_collection(self._client, collection.name)
             raise
         self.chunks, self.history = chunks, history
+        self._keyword_index = keyword_index
         self._activate_collection(collection)
 
     def _embed(self, chunks):
@@ -156,7 +164,7 @@ class VectorStore:
             existing = self.matrix
             self._commit(self.chunks + chunks, vectors if existing is None else np.vstack([existing, vectors]))
 
-    def replace_doc(self, doc, chunks):
+    def replace_doc(self, doc, chunks, progress=None):
         if not chunks:
             raise ValueError("Document contains no extractable text; existing document was preserved")
         with self._lock:
@@ -177,6 +185,8 @@ class VectorStore:
             for chunk in staged:
                 chunk.metadata.update(version=version, content_hash=content_hash, parsed_hash=parsed_hash,
                                       duplicate_of=duplicates)
+            if progress:
+                progress("embedding_generation")
             vectors = self._embed(staged)
             keep = [i for i, c in enumerate(self.chunks) if c.metadata.get("doc") != doc]
             matrix = np.vstack([self.matrix[keep], vectors]) if keep else vectors
@@ -184,7 +194,7 @@ class VectorStore:
             if previous:
                 history.append({"doc": doc, "version": previous[0].metadata.get("version", 1),
                                 "chunks": deepcopy([c.__dict__ for c in previous])})
-            self._commit([self.chunks[i] for i in keep] + staged, matrix, history)
+            self._commit([self.chunks[i] for i in keep] + staged, matrix, history, progress)
 
     def delete_doc(self, doc):
         with self._lock:
@@ -206,6 +216,17 @@ class VectorStore:
                     "duplicate_of": meta.get("duplicate_of", []), "chunks": 0})
                 info["chunks"] += 1
             return out
+
+    def indexing_status(self, doc):
+        with self._lock:
+            if not any(chunk.metadata.get("doc") == doc for chunk in self.chunks):
+                return {"vector": "not_indexed", "bm25": "not_indexed"}
+            vector_ready = self._collection is not None and self._collection.count() == len(self.chunks)
+            bm25_ready = len(self._keyword_index.documents) == len(self.chunks)
+            return {
+                "vector": "ready" if vector_ready else "not_indexed",
+                "bm25": "ready" if bm25_ready else "not_indexed",
+            }
 
     def versions(self, doc):
         with self._lock:
@@ -265,7 +286,7 @@ class VectorStore:
                     dense = sorted(((chunk, score) for chunk, score in matches if score > min_vector_score),
                                    key=lambda item: (-item[1], item[0].id))
             if keyword and eligible:
-                scores = bm25_scores(query, [embedding_text(self.chunks[i]) for i in eligible])
+                scores = self._keyword_index.scores(query, eligible)
                 lexical = [(self.chunks[eligible[i]], float(scores[i]))
                            for i in sorted(range(len(eligible)), key=lambda i: (-scores[i], self.chunks[eligible[i]].id))
                            if scores[i] > 0][:limit]

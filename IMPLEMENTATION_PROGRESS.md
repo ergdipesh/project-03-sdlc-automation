@@ -12,17 +12,20 @@ Implemented sequentially on top of the existing ingestion/RAG pipeline:
 - [x] Approval-only real/mock publishing, durable intent, cross-run deduplication and manual uncertainty reconciliation.
 - [x] Separate project-scoped local mock Jira and mock TestRail JSON stores; generic mock connector retained.
 - [x] React/TypeScript workbench and same-origin FastAPI static serving.
+- [x] Per-document ingestion jobs with persisted stage events, elapsed time, errors and committed indexing results.
+- [x] BM25 token index built with the committed vector snapshot and reconstructed from it on load.
 - [x] Offline end-to-end project workflow and mocked Jira/TestRail REST contract tests.
 - [x] README, environment configuration and offline agent evaluation command.
 
-## Latest local verification (2026-12-26)
+## Latest local verification
 
-- All 250 pytest tests passed in 40.66 seconds, including destination changes for Jira
-  and TestRail, switching back, and reconciliation of uncertain legacy publications.
-- Python compilation, TypeScript checks, Vite production build and Git whitespace checks passed.
-- Verified that Git tracks only `data/.gitkeep` under `data/` and all 30 previously tracked
-  runtime files remain on disk.
-- REST tests used mocked responses. Live publishing and browser checks were not run in this pass.
+- Full pytest suite: **269 passed, 2 skipped**. The focused ingestion/retrieval run also passed:
+  48 tests, including real Markdown parsing, local vector/snapshot commits, ordered ingestion events,
+  successful readiness and preservation of the prior version after a mocked parser failure.
+- TypeScript checks and the Vite production build passed; `git diff --check` passed.
+- The new ingestion tests use deterministic offline test embeddings. Jira/TestRail REST behavior
+  remains contract-tested with mocked responses; live REST integrations, real Hugging Face model
+  execution and browser automation were not exercised in this verification.
 
 RAG results remain in evaluation/results.json;
 agent results are generated with cli.py evaluate-agents. Native OCR, real model weights, live external

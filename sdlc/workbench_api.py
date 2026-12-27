@@ -1,4 +1,6 @@
 """Thin project routes; business rules stay in Workbench."""
+import logging
+import shutil
 import tempfile
 from pathlib import Path
 from threading import RLock
@@ -19,6 +21,7 @@ from .workbench import Workbench
 
 router = APIRouter(prefix="/projects", tags=["workbench"])
 _services, _lock = {}, RLock()
+logger = logging.getLogger(__name__)
 
 
 def service():
@@ -86,6 +89,20 @@ class ReconcileReq(ValidatedModel):
     actor: Text
 
 
+def _save_upload(file):
+    if not file.filename or Path(file.filename).name != file.filename or "\\" in file.filename:
+        raise ValueError("Use a plain filename")
+    with tempfile.NamedTemporaryFile(suffix=Path(file.filename).suffix, delete=False) as stream:
+        path = Path(stream.name)
+        try:
+            shutil.copyfileobj(file.file, stream)
+        except BaseException:
+            stream.close()
+            path.unlink(missing_ok=True)
+            raise
+    return path
+
+
 @router.get("")
 def projects():
     return service().projects()
@@ -123,26 +140,32 @@ def documents(project: str):
 def upload(project: str, file: UploadFile = File(...), doc_type: str = Form("BRD"),
            ocr: bool | None = Form(None)):
     def ingest():
-        if not file.filename or Path(file.filename).name != file.filename or "\\" in file.filename:
-            raise ValueError("Use a plain filename")
         if doc_type not in {"BRD", "PRD", "Test", "Other"}:
             raise ValueError("Invalid document type")
         with service().project_lock(project):
-            with tempfile.NamedTemporaryFile(suffix=Path(file.filename).suffix, delete=False) as stream:
-                path = Path(stream.name)
-                try:
-                    import shutil
-                    shutil.copyfileobj(file.file, stream)
-                except BaseException:
-                    stream.close()
-                    path.unlink(missing_ok=True)
-                    raise
+            path = _save_upload(file)
             try:
                 count = service().coordinator(project).ingest_file(path, doc_type, file.filename, ocr=ocr)
                 return {"chunks": count, "documents": service().coordinator(project).store.docs()}
             finally:
                 path.unlink(missing_ok=True)
     return invoke(ingest)
+
+
+@router.post("/{project}/documents/jobs", status_code=202)
+def upload_job(project: str, file: UploadFile = File(...), doc_type: str = Form("BRD"),
+               ocr: bool | None = Form(None)):
+    def submit():
+        if doc_type not in {"BRD", "PRD", "Test", "Other"}:
+            raise ValueError("Invalid document type")
+        path = _save_upload(file)
+        try:
+            logger.info("Document upload received: %s", file.filename)
+            return service().ingest_job(project, path, doc_type, file.filename, ocr)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+    return invoke(submit)
 
 
 @router.delete("/{project}/documents/{name}")

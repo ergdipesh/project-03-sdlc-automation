@@ -239,6 +239,8 @@ def test_versions_archive_sources_and_duplicate_hashes(coord, tmp_path):
     restored = VectorStore(coord.store.dir, coord.embedder)
     assert restored.get_chunk(first_chunk.id).text == first_chunk.text
     assert len(restored.history) == 1
+    assert restored.indexing_status(doc) == {"vector": "ready", "bm25": "ready"}
+    assert restored.rankings("FR-5", vector=False)[1]
     coord.store.delete_doc(doc)
     assert coord.store.versions(doc) == [] and coord.store.get_chunk(first_chunk.id) is None
 

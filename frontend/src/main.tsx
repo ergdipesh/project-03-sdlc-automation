@@ -6,13 +6,40 @@ import { Delivery, Incidents } from "./delivery";
 import { DocumentVersions, Exports, ExtractRequirements, Feedback, Search, SourceInspection } from "./knowledge";
 type Artifact = { id: string; [key: string]: unknown };
 type RunSummary = { run_id: string; query: string };
+type IngestionResult = {
+  document: string;
+  doc_type: string;
+  version: number;
+  chunks: number;
+  embedding_model: string;
+  embedding_dimensions: number;
+  indexing: { vector: string; bm25: string };
+  processing_time_seconds: number;
+  metadata: Record<string, unknown>;
+};
 type Job = {
   id: string;
+  kind?: string;
   status: string;
   stage: string;
   progress: number;
   error?: string;
   run_id?: string;
+  document?: string;
+  doc_type?: string;
+  result?: IngestionResult;
+  events?: { stage: string; status: string; at: number; elapsed_seconds?: number }[];
+  failed_stage?: string;
+  elapsed_seconds?: number;
+  started_at?: number;
+  created?: number;
+  client_started_at?: number;
+};
+type DocumentInfo = {
+  doc_type?: string;
+  version?: number;
+  chunks?: number;
+  [key: string]: unknown;
 };
 type Project = {
   id: string;
@@ -98,19 +125,54 @@ async function api<T>(
   });
   if (!response.ok) {
     const text = await response.text();
+    let detail: unknown = text;
     try {
-      const value = JSON.parse(text) as { detail?: unknown };
-      throw Error(
-        typeof value.detail === "string"
-          ? value.detail
-          : JSON.stringify(value.detail ?? text),
-      );
-    } catch (e) {
-      if (e instanceof Error && e.message !== text) throw e;
-      throw Error(text || `Request failed (${response.status})`);
+      detail = (JSON.parse(text) as { detail?: unknown }).detail ?? text;
+    } catch {
+      // Keep plain-text API errors readable.
     }
+    throw Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return response.json();
+}
+
+async function uploadApi<T>(path: string, body: FormData): Promise<T> {
+  const response = await authorizedFetch(path, { method: "POST", body });
+  if (!response.ok) {
+    if (response.status === 401) throw Error("Session expired.");
+    const text = await response.text();
+    let detail: unknown = text;
+    try {
+      detail = (JSON.parse(text) as { detail?: unknown }).detail ?? text;
+    } catch {
+      // Keep plain-text API errors readable.
+    }
+    throw Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return response.json();
+}
+
+const ingestionStages = [
+  ["uploading", "Uploading document"],
+  ["parsing", "Parsing document"],
+  ["chunking", "Creating chunks"],
+  ["embedding_generation", "Generating embeddings"],
+  ["vector_indexing", "Updating vector index"],
+  ["bm25_indexing", "Updating BM25 index"],
+  ["completed", "Ready for retrieval"],
+] as const;
+
+function stageLabel(stage: string) {
+  return ingestionStages.find(([key]) => key === stage)?.[1] ?? stage;
+}
+
+function elapsedLabel(job: Job, now: number) {
+  const started = job.client_started_at ?? job.started_at ?? job.created;
+  const elapsed = (job.status === "completed" || job.status === "failed")
+    && job.elapsed_seconds !== undefined
+    ? job.elapsed_seconds
+    : started ? Math.max(0, now / 1000 - started) : 0;
+  return `${elapsed.toFixed(1)}s`;
 }
 function HeaderActions({ theme, toggleTheme, username, logout }: {
   theme: "dark" | "light";
@@ -195,6 +257,10 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   useEffect(() => {
     localStorage.setItem("sdlc-sidebar-collapsed", String(sidebarCollapsed));
   }, [sidebarCollapsed]);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const [projects, setProjects] = useState<Project[]>([]),
     [project, setProject] = useState(""),
     [name, setName] = useState(""),
@@ -202,8 +268,10 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   const [runs, setRuns] = useState<RunSummary[]>([]),
     [runId, setRunId] = useState(""),
     [state, setState] = useState<State | null>(null);
-  const [documents, setDocuments] = useState<Record<string, unknown>>({}),
+  const [documents, setDocuments] = useState<Record<string, DocumentInfo>>({}),
     [jobs, setJobs] = useState<Job[]>([]);
+  const [pendingUploads, setPendingUploads] = useState<Job[]>([]);
+  const [clock, setClock] = useState(Date.now());
   const [error, setError] = useState(""),
     [actor, setActor] = useState("Reviewer"),
     [comment, setComment] = useState(""),
@@ -232,7 +300,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
     if (!project) return;
     const selection = project + ":" + runId;
     const [nextDocuments, nextRuns, nextJobs, settings] = await Promise.all([
-      api<Record<string, unknown>>(base + "/documents"),
+      api<Record<string, DocumentInfo>>(base + "/documents"),
       api<typeof runs>(base + "/runs"),
       api<typeof jobs>(base + "/jobs"),
       api<Project>(base + "/settings"),
@@ -292,6 +360,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
     setRuns([]);
     setDocuments({});
     setJobs([]);
+    setPendingUploads([]);
     setState(null);
     setEditing(null);
     setImpact(null);
@@ -330,23 +399,80 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   async function upload(form: HTMLFormElement) {
     const options = new FormData(form);
     const files = options.getAll("files").filter((item): item is File => item instanceof File && !!item.name);
-    await action(async () => {
-      const failed = [];
+    if (!files.length) return;
+    setError("");
+    setBusy(true);
+    const failed: string[] = [];
+    async function waitForIngestionJob(id: string) {
+      while (true) {
+        const latestJobs = await api<Job[]>(base + "/jobs");
+        const latest = latestJobs.find((job) => job.id === id);
+        if (!latest) throw Error("The ingestion job disappeared before it finished.");
+        setJobs((items) => [latest, ...items.filter((item) => item.id !== id)]);
+        if (latest.status === "completed" || latest.status === "failed") return latest;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    try {
       for (const file of files) {
+        const localId = `upload-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        const localJob: Job = {
+          id: localId,
+          kind: "ingestion",
+          status: "running",
+          stage: "uploading",
+          progress: 0,
+          document: file.name,
+          doc_type: String(options.get("doc_type")),
+          client_started_at: Date.now() / 1000,
+          events: [{ stage: "uploading", status: "running", at: Date.now() / 1000 }],
+        };
+        setPendingUploads((items) => [...items, localJob]);
         const body = new FormData();
         body.set("file", file);
         body.set("doc_type", String(options.get("doc_type")));
         const ocr = options.get("ocr");
         if (ocr) body.set("ocr", String(ocr));
-        const response = await authorizedFetch(base + "/documents", { method: "POST", body });
-        if (response.status === 401) throw Error("Session expired.");
-        if (!response.ok) failed.push(`${file.name}: ${await response.text()}`);
+        try {
+          const job = await uploadApi<Job>(base + "/documents/jobs", body);
+          setPendingUploads((items) => items.filter((item) => item.id !== localId));
+          setJobs((items) => [job, ...items.filter((item) => item.id !== job.id)]);
+          const finished = await waitForIngestionJob(job.id);
+          if (finished.status === "failed") {
+            failed.push(`${file.name}: ${finished.error ?? "Document ingestion failed."}`);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setPendingUploads((items) => items.map((item) => item.id === localId
+            ? {
+              ...item,
+              status: "failed",
+              stage: "failed",
+              failed_stage: "uploading",
+              error: message,
+              events: item.events?.map((event) => ({ ...event, status: "failed" })),
+            }
+            : item));
+          failed.push(`${file.name}: ${message}`);
+          if (message === "Session expired.") break;
+        }
       }
-      if (failed.length) throw Error(failed.join("\n"));
-    });
+      try {
+        await refresh();
+      } catch (error) {
+        failed.push(String(error));
+      }
+    } finally {
+      setBusy(false);
+    }
+    setError(failed.join("\n"));
     const input = form.elements.namedItem("files");
     if (input instanceof HTMLInputElement) input.value = "";
   }
+  const ingestionJobs = [...pendingUploads, ...jobs.filter((job) => job.kind === "ingestion")];
+  const activeOrFailedIngestions = ingestionJobs.filter((job) =>
+    ["running", "queued", "failed", "interrupted"].includes(job.status),
+  );
   function artifacts(kind: ArtifactKind) {
     return state?.run[kind] ?? [];
   }
@@ -536,7 +662,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
             )}
             {jobs
               .filter((j) =>
-                ["queued", "running", "failed", "interrupted"].includes(
+                j.kind !== "ingestion" && ["queued", "running", "failed", "interrupted"].includes(
                   j.status,
                 ),
               )
@@ -556,6 +682,40 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                   PDF, DOCX, Markdown, TXT and Excel. Uploading the same name
                   creates a new source version.
                 </p>
+                {activeOrFailedIngestions.map((job) => (
+                  <article className={`ingestion-card ingestion-${job.status}`} key={job.id} aria-live="polite">
+                    <div className="row">
+                      <h3>{job.document}</h3>
+                      <span className={`badge status-${job.status}`}>
+                        {job.status === "running" ? "Processing" : job.status}
+                      </span>
+                    </div>
+                    <p className="ingestion-current">
+                      {job.status === "failed"
+                        ? `Failed during ${stageLabel(job.failed_stage ?? job.stage)}`
+                        : job.status === "queued"
+                          ? "Queued for processing"
+                          : stageLabel(job.stage)}
+                      {job.status === "running" && <span className="ingestion-spinner" aria-label="Processing" />}
+                    </p>
+                    {job.stage === "uploading" && job.status === "running"
+                      ? <progress className="indeterminate" max="100" aria-label="Uploading document" />
+                      : <progress value={job.progress} max="100" aria-label="Ingestion stages completed" />}
+                    <div className="ingestion-progress-label">
+                      <span>{job.progress}% of stages complete</span>
+                      <span>Elapsed {elapsedLabel(job, clock)}</span>
+                    </div>
+                    <ol className="ingestion-stages">
+                      {ingestionStages.map(([stage, label]) => {
+                        const event = job.events?.find((item) => item.stage === stage);
+                        const state = event?.status
+                          ?? (job.stage === stage && job.status === "running" ? "running" : "pending");
+                        return <li className={`stage-${state}`} key={stage}>{label}</li>;
+                      })}
+                    </ol>
+                    {job.error && <p className="ingestion-error" role="alert">{job.error}</p>}
+                  </article>
+                ))}
                 <form className="knowledge-grid" onSubmit={(event) => {
                   event.preventDefault();
                   void upload(event.currentTarget);
@@ -571,25 +731,51 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                   </select></label>
                   <button disabled={busy}>Upload documents</button>
                 </form>
-                {Object.entries(documents).map(([name, details]) => (
-                  <article key={name}>
-                    <h3>{name}</h3>
-                    <pre>{JSON.stringify(details, null, 2)}</pre>
-                    <DocumentVersions key={base + name} api={api} base={base} name={name} />
-                    <button
-                      onClick={() =>
-                        void action(() =>
-                          api(
-                            base + "/documents/" + encodeURIComponent(name),
-                            "DELETE",
-                          ),
-                        )
-                      }
-                    >
-                      Delete source and versions
-                    </button>
-                  </article>
-                ))}
+                {Object.entries(documents).map(([name, details]) => {
+                  const ingestion = ingestionJobs
+                    .filter((job) => job.result?.document === name
+                      && job.result.version === details.version)
+                    .sort((left, right) => (right.created ?? 0) - (left.created ?? 0))[0];
+                  const result = ingestion?.result;
+                  return (
+                    <article className="document-card" key={name}>
+                      <div className="row">
+                        <h3>{name}</h3>
+                        <span className="badge status-approved">Ready for retrieval</span>
+                      </div>
+                      <dl className="document-facts">
+                        <div><dt>Type</dt><dd>{details.doc_type ?? result?.doc_type ?? "Not recorded"}</dd></div>
+                        <div><dt>Version</dt><dd>{details.version ?? "—"}</dd></div>
+                        <div><dt>Total chunks</dt><dd>{details.chunks ?? result?.chunks ?? "—"}</dd></div>
+                        <div><dt>Embedding model</dt><dd>{result?.embedding_model ?? "Not recorded for this version"}</dd></div>
+                        <div><dt>Embedding dimensions</dt><dd>{result?.embedding_dimensions ?? "Not recorded"}</dd></div>
+                        <div><dt>Vector indexing</dt><dd>{result?.indexing.vector ?? "Previously indexed"}</dd></div>
+                        <div><dt>BM25 indexing</dt><dd>{result?.indexing.bm25 ?? "Previously indexed"}</dd></div>
+                        <div><dt>Total processing time</dt><dd>{result ? `${result.processing_time_seconds.toFixed(2)}s` : "Not recorded"}</dd></div>
+                      </dl>
+                      <details className="document-technical">
+                        <summary>Technical details</summary>
+                        <pre>{JSON.stringify({
+                          document: details,
+                          ...(result ? { ingestion: result } : {}),
+                        }, null, 2)}</pre>
+                      </details>
+                      <DocumentVersions key={base + name} api={api} base={base} name={name} />
+                      <button
+                        onClick={() =>
+                          void action(() =>
+                            api(
+                              base + "/documents/" + encodeURIComponent(name),
+                              "DELETE",
+                            ),
+                          )
+                        }
+                      >
+                        Delete source and versions
+                      </button>
+                    </article>
+                  );
+                })}
               </section>
             )}
             {tab === "Search" && <Search key={base} api={api} base={base} names={Object.keys(documents)} />}

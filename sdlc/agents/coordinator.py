@@ -1,7 +1,9 @@
 """Requirements-first orchestration: source selection, extraction/review, stories, tests and refinement."""
 import hashlib
 import json
+import logging
 from dataclasses import replace
+from typing import Callable
 import uuid
 
 from ..config import Settings
@@ -19,6 +21,8 @@ from .refinement import RefinementAgent
 from .requirements import RequirementExtractionAgent, requirement_batches, requirement_context
 from .test_case import TestCaseAgent
 from .user_story import UserStoryAgent
+
+logger = logging.getLogger(__name__)
 
 
 class Coordinator:
@@ -142,7 +146,8 @@ class Coordinator:
             raise ValueError("Invalid run id")
         return RunResult(**json.loads((self.s.data_dir / "runs" / f"{run_id}.json").read_text(encoding="utf-8")))
 
-    def ingest_file(self, path, doc_type: str = "BRD", name: str | None = None, ocr: bool | None = None) -> int:
+    def ingest_file(self, path, doc_type: str = "BRD", name: str | None = None, ocr: bool | None = None,
+                    progress: Callable[[str], None] | None = None) -> int:
         from pathlib import Path
 
         from ..ingestion.chunking import chunk_sections
@@ -150,11 +155,19 @@ class Coordinator:
 
         path = Path(path)
         name = name or path.name
+
+        def report(stage):
+            logger.info("Document ingestion stage %s: %s", stage, name)
+            if progress:
+                progress(stage)
+
         parsing_settings = self.s if ocr is None else replace(self.s, ocr_enabled=ocr)
+        report("parsing")
         raw_hash = hashlib.sha256(path.read_bytes()).hexdigest()
         sections = parse_document(path, parsing_settings)
         if hashlib.sha256(path.read_bytes()).hexdigest() != raw_hash:
             raise ValueError("Document changed while parsing; retry ingestion so citations and content hashes agree")
+        report("chunking")
         counter = TokenCounter(self.s.token_backend, self.s.tokenizer_encoding)
         chunks = chunk_sections(sections, name, doc_type, self.s.chunk_words, self.s.chunk_overlap,
                                 counter, self.s.context_token_budget, self.s.context_char_budget)
@@ -162,5 +175,6 @@ class Coordinator:
         parsed_hash = hashlib.sha256(parsed.encode("utf-8")).hexdigest()
         for chunk in chunks:
             chunk.metadata.update(content_hash=raw_hash, parsed_hash=parsed_hash)
-        self.store.replace_doc(name, chunks)
+        self.store.replace_doc(name, chunks, progress=report)
+        report("completed")
         return len(chunks)

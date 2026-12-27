@@ -1,10 +1,21 @@
 import csv
 import io
+import time
 
 import pytest
 
 from sdlc.validation import GenerateRequest
 from sdlc.workbench_api import service
+
+
+def wait_for_ingestion(client, project, job_id):
+    for _ in range(500):
+        jobs = client.get(f"/projects/{project}/jobs").json()
+        job = next(item for item in jobs if item["id"] == job_id)
+        if job["status"] in {"completed", "failed"}:
+            return job
+        time.sleep(0.01)
+    raise AssertionError("Document ingestion job did not finish")
 
 
 def test_project_knowledge_workflow(client):
@@ -81,6 +92,61 @@ def test_project_exports_use_the_current_reviewed_snapshot(client):
             assert next(csv.DictReader(io.StringIO(response.text)))["title"] == "Human-reviewed title"
     assert client.get(f"{path}/export/unknown").status_code == 400
     assert client.get(f"/projects/{other}/runs/{run}/export/stories").status_code == 404
+
+
+def test_async_document_ingestion_persists_real_stages_and_index_result(client):
+    project = client.post("/projects", json={"name": "Ingestion progress"}).json()["id"]
+    name = "progress.md"
+    response = client.post(
+        f"/projects/{project}/documents/jobs",
+        files={"file": (name, b"# Login\n\nFR-1: The system must validate a password reset request.")},
+        data={"doc_type": "PRD"},
+    )
+    assert response.status_code == 202, response.text
+    submitted = response.json()
+    assert submitted["kind"] == "ingestion"
+    job = wait_for_ingestion(client, project, submitted["id"])
+    assert job["status"] == "completed", job
+    assert [event["stage"] for event in job["events"]] == [
+        "uploading", "parsing", "chunking", "embedding_generation",
+        "vector_indexing", "bm25_indexing", "completed",
+    ]
+    result = job["result"]
+    assert result["document"] == name and result["doc_type"] == "PRD"
+    assert result["version"] == 1 and result["chunks"] > 0
+    assert result["embedding_model"] == "offline-fixture"
+    assert result["embedding_dimensions"] == 4096
+    assert result["indexing"] == {"vector": "ready", "bm25": "ready"}
+    assert result["processing_time_seconds"] >= 0
+    coordinator = service().coordinator(project)
+    assert coordinator.store.indexing_status(name) == result["indexing"]
+    assert name in coordinator.store.docs()
+
+
+def test_failed_async_ingestion_keeps_previous_document_ready(client, monkeypatch):
+    project = client.post("/projects", json={"name": "Failed ingestion"}).json()["id"]
+    base = f"/projects/{project}"
+    name = "stable.md"
+    original = b"# Login\n\nFR-1: The system must validate a password reset request."
+    assert client.post(f"{base}/documents", files={"file": (name, original)}).is_success
+    coordinator = service().coordinator(project)
+
+    def fail_parse(*args, **kwargs):
+        raise ValueError("Unsupported document content")
+
+    monkeypatch.setattr("sdlc.ingestion.parsers.parse_document", fail_parse)
+    response = client.post(
+        f"{base}/documents/jobs",
+        files={"file": (name, b"invalid replacement")},
+    )
+    assert response.status_code == 202, response.text
+    job = wait_for_ingestion(client, project, response.json()["id"])
+    assert job["status"] == "failed"
+    assert job["stage"] == "failed" and job["failed_stage"] == "parsing"
+    assert "Unsupported document content" in job["error"]
+    assert job["events"][-1]["status"] == "failed"
+    assert coordinator.store.docs()[name]["version"] == 1
+    assert coordinator.store.indexing_status(name) == {"vector": "ready", "bm25": "ready"}
 
 
 @pytest.mark.parametrize("override", [None, "true", "false"])

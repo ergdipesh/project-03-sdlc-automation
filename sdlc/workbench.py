@@ -5,11 +5,13 @@ are never automatically retried. Approval is a workflow decision, not an authent
 """
 import hashlib
 import json
+import logging
 import time
 import uuid
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from threading import RLock, BoundedSemaphore
 
 from .agents.coordinator import Coordinator
@@ -26,6 +28,11 @@ from .telemetry import current
 
 KINDS = ("requirements", "stories", "test_cases")
 ACTIVE_JOB_STATUSES = {"queued", "running"}
+INGESTION_STAGES = (
+    "uploading", "parsing", "chunking", "embedding_generation",
+    "vector_indexing", "bm25_indexing", "completed",
+)
+logger = logging.getLogger(__name__)
 
 
 class Workbench:
@@ -143,39 +150,159 @@ class Workbench:
             return self._submit_job(project, request)
 
     def _submit_job(self, project, request):
+        return self._submit_background_job(
+            project,
+            "generation",
+            lambda progress: self.generate(
+                project, request,
+                lambda stage: progress(stage, 85 if stage == "quality review" else 40),
+            ),
+            lambda state, elapsed: {"run_id": state["run"]["run_id"]},
+        )
+
+    def ingest_job(self, project, path, doc_type, name, ocr=None):
+        self.path(project)
+        path = Path(path)
+
+        def ingest(progress):
+            with self.project_lock(project):
+                coordinator = self.coordinator(project)
+                chunks = coordinator.ingest_file(
+                    path, doc_type, name, ocr,
+                    progress=lambda stage: progress(stage, self._ingestion_progress(stage)),
+                )
+                details = coordinator.store.docs().get(name)
+                indexing = coordinator.store.indexing_status(name)
+                if not details or any(status != "ready" for status in indexing.values()):
+                    raise RuntimeError("Document ingestion finished without a complete retrieval index")
+                signature = coordinator.embedder.signature
+                return {
+                    "document": name,
+                    "doc_type": doc_type,
+                    "version": details["version"],
+                    "chunks": chunks,
+                    "embedding_model": signature.get("model", signature.get("backend", "unknown")),
+                    "embedding_dimensions": signature["dimensions"],
+                    "indexing": indexing,
+                    "metadata": details,
+                }
+
+        return self._submit_background_job(
+            project,
+            "ingestion",
+            ingest,
+            lambda result, elapsed: {
+                "result": result | {"processing_time_seconds": elapsed},
+            },
+            cleanup=lambda: path.unlink(missing_ok=True),
+            document=name,
+            doc_type=doc_type,
+        )
+
+    @staticmethod
+    def _ingestion_progress(stage):
+        return round(100 * INGESTION_STAGES.index(stage) / (len(INGESTION_STAGES) - 1))
+
+    def _submit_background_job(self, project, kind, work, completion, cleanup=None,
+                               document=None, doc_type=None):
         self.path(project)
         if not self.capacity.acquire(blocking=False):
             raise ValueError("Job queue is full; retry later")
         job_id = uuid.uuid4().hex
         path = self.path(project) / "jobs" / (job_id + ".json")
-        data = dict(id=job_id, status="queued", stage="queued", progress=0, created=time.time())
+        now = time.time()
+        data = dict(id=job_id, kind=kind, status="queued", stage="queued", progress=0, created=now)
+        if kind == "ingestion":
+            data.update(
+                document=document,
+                doc_type=doc_type,
+                events=[dict(stage="uploading", status="completed", at=now, elapsed_seconds=0)],
+            )
+            logger.info("Document ingestion stage uploading: %s", document)
         try:
             write_json(path, data)
         except BaseException:
             self.capacity.release()
             raise
+
         def execute():
+            started = time.perf_counter()
             try:
-                data.update(status="running", stage="starting", progress=10)
+                data.update(status="running", started_at=time.time())
+                if kind == "generation":
+                    data.update(stage="starting", progress=10)
                 write_json(path, data)
-                def progress(stage):
-                    data.update(stage=stage, progress=85 if stage == "quality review" else 40)
+
+                def progress(stage, value):
+                    now = time.time()
+                    if kind == "ingestion":
+                        for event in data["events"]:
+                            if event["status"] == "running":
+                                event.update(status="completed", completed_at=now)
+                        event_status = "completed" if stage == "completed" else "running"
+                        data["events"].append(dict(
+                            stage=stage,
+                            status=event_status,
+                            at=now,
+                            elapsed_seconds=round(time.perf_counter() - started, 3),
+                        ))
+                    data.update(
+                        stage=stage,
+                        progress=value,
+                        updated=now,
+                        elapsed_seconds=round(time.perf_counter() - started, 3),
+                    )
                     write_json(path, data)
-                state = self.generate(project, request, progress)
-                data.update(status="completed", stage="completed", progress=100, run_id=state["run"]["run_id"])
+
+                result = work(progress)
+                elapsed = round(time.perf_counter() - started, 3)
+                data.update(status="completed", stage="completed", progress=100, elapsed_seconds=elapsed)
+                data.update(completion(result, elapsed))
             except Exception as error:
-                data.update(status="failed", stage="failed", error=type(error).__name__ + ": " + str(error)[:500])
+                elapsed = round(time.perf_counter() - started, 3)
+                failed_stage = data.get("stage", "starting")
+                if kind == "ingestion":
+                    now = time.time()
+                    failed_event = False
+                    for event in data["events"]:
+                        if event["status"] == "running":
+                            event.update(status="failed", completed_at=now)
+                            failed_event = True
+                    if not failed_event:
+                        if data["events"] and data["events"][-1]["stage"] == failed_stage:
+                            data["events"][-1].update(status="failed", completed_at=now)
+                        else:
+                            data["events"].append(dict(stage=failed_stage, status="failed", at=now))
+                    logger.exception("Document ingestion failed during %s: %s", failed_stage, document)
+                data.update(
+                    status="failed",
+                    stage="failed",
+                    failed_stage=failed_stage,
+                    error=type(error).__name__ + ": " + str(error)[:500],
+                    elapsed_seconds=elapsed,
+                )
             finally:
                 try:
                     write_json(path, data)
                 finally:
-                    self.capacity.release()
+                    try:
+                        if cleanup:
+                            cleanup()
+                    except OSError:
+                        logger.exception("Could not remove temporary ingestion upload: %s", document)
+                    finally:
+                        self.capacity.release()
+
         try:
             self.futures[job_id] = self.executor.submit(execute)
         except BaseException:
-            self.capacity.release()
+            try:
+                if cleanup:
+                    cleanup()
+            finally:
+                self.capacity.release()
             raise
-        return data.copy()
+        return deepcopy(data)
 
     def impact(self, project, state):
         docs = self.coordinator(project).store.docs()

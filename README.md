@@ -623,9 +623,10 @@ The default retrieval method is `hybrid`; `keyword` and `vector` are available f
 `include_neighbors` is opt-in so K retains its existing seed-result meaning. Neighbor expansion
 can return more than K chunks while staying within the context budget.
 
-BM25 is derived from committed active chunks at search time, avoiding a separate keyword database
-that could drift after a failed replacement. Complexity is linear in the local corpus; this is not
-a distributed retrieval service.
+Token counts for BM25 are built in memory when the active chunk snapshot is committed and rebuilt
+from that snapshot on load; query scoring still uses the filtered active corpus. This keeps the
+lexical index aligned with vector commits without a separate keyword database. Complexity is linear
+in the local corpus; this is not a distributed retrieval service.
 
 ### Context and complete-document processing
 
@@ -789,7 +790,10 @@ is intentionally disabled with 409: every publish operation must use the project
 
 - **Documents** uploads PDF, DOCX, Markdown, text or Excel files into the selected project.
   Choose a document type and set scanned-PDF OCR to **Server default**, **Enabled**, or
-  **Disabled** for that upload. OCR still requires the server-side Tesseract setup.
+  **Disabled** for that upload. Per-file cards show actual upload/processing stages, elapsed time
+  and errors. Successful cards show the active version, chunks, embedding model/dimensions and
+  vector/BM25 readiness; raw metadata is under **Technical details**. OCR still requires the
+  server-side Tesseract setup.
   **Inspect versions** shows active and archived versions, chunk counts and content hashes.
 - **Search** runs vector, keyword or hybrid retrieval with adjustable top-k, relevance threshold,
   source filters, token budget and related chunks. The reranking control is available when the
@@ -859,6 +863,9 @@ One backend process is still required. Reviewer names are audit labels, **not au
 
 - `GET/POST /projects`, `PATCH/DELETE /projects/{id}`: project management.
 - `/projects/{id}/documents`, `/documents/{name}/versions`, `/sources/{chunk_id}`: scoped source management.
+- `POST /projects/{id}/documents/jobs`: queue document ingestion; `GET /projects/{id}/jobs` reports
+  persisted parsing, chunking, embedding, vector/BM25 indexing, completion or failure events. The
+  existing `POST /projects/{id}/documents` remains synchronous for API compatibility.
 - `POST /projects/{id}/search`, `/requirements/extract`: reuse the existing retrieval/extraction controls.
 - `POST /projects/{id}/jobs`: submit an existing generation request; `GET /jobs` lists progress/results.
 - `GET /projects/{id}/runs` and `/runs/{run}`: workflow and artifact snapshots.
