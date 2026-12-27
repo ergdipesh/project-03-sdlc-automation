@@ -268,7 +268,8 @@ def test_query_artifact_workflow_accepts_retrieval_and_source_controls(client):
 
 
 def test_cli_search_versions_evaluation_and_reindex(tmp_path):
-    env = os.environ | {"DATA_DIR": str(tmp_path / "data"), "LLM_PROVIDER": "mock", "EMBEDDING_BACKEND": "sbert",
+    env = os.environ | {"DATA_DIR": str(tmp_path / "data"), "LLM_PROVIDER": "mock",
+                        "HUGGINGFACE_EMBEDDING_MODEL": "test-dim-4096",
                         "PYTHONIOENCODING": "utf-8"}
     def cli(*args, environment=None):
         result = subprocess.run([sys.executable, "-c", "from tests.conftest import offline_cli; offline_cli()", *args],
@@ -292,7 +293,7 @@ def test_cli_search_versions_evaluation_and_reindex(tmp_path):
         workspace.long.remember("Use concise acceptance criteria")
     finally:
         workbench.executor.shutdown(wait=True)
-    new_env = env | {"SBERT_MODEL": "test-dim-256"}
+    new_env = env | {"HUGGINGFACE_EMBEDDING_MODEL": "test-dim-256"}
     reindexed = json.loads(cli("reindex", "--all-projects", environment=new_env))
     assert reindexed["embedding"]["dimensions"] == 256
     assert reindexed["projects"][project] == {"chunks": len(chunk_ids), "memory_notes": 1}

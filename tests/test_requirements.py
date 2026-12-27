@@ -340,7 +340,8 @@ def test_requirement_api_surfaces_bad_provider_responses(client, coord):
 
 
 def test_cli_extract_analyze_generate_and_original_commands(tmp_path):
-    env = os.environ | {"DATA_DIR": str(tmp_path / "data"), "LLM_PROVIDER": "mock", "EMBEDDING_BACKEND": "sbert",
+    env = os.environ | {"DATA_DIR": str(tmp_path / "data"), "LLM_PROVIDER": "mock",
+                        "HUGGINGFACE_EMBEDDING_MODEL": "test-dim-4096",
                         "PYTHONIOENCODING": "utf-8"}
     def cli(*args):
         result = subprocess.run([sys.executable, "-c", "from tests.conftest import offline_cli; offline_cli()", *args],

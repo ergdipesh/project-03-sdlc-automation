@@ -312,6 +312,19 @@ def test_unknown_embedder_does_not_fall_back(tmp_path):
         get_embedder(Settings(data_dir=tmp_path, embedding_backend="typo"))
 
 
+def test_huggingface_model_uses_single_setting_and_pinned_revision(monkeypatch):
+    monkeypatch.setenv("HUGGINGFACE_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+    settings = Settings()
+    assert settings.embedding_backend == "sbert"
+    assert settings.sbert_model == "BAAI/bge-small-en-v1.5"
+    monkeypatch.setattr("sdlc.rag.embeddings._sbert_embedder", lambda *args: args)
+    assert get_embedder(settings) == (
+        "BAAI/bge-small-en-v1.5",
+        "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+        settings.embedding_batch_size,
+    )
+
+
 @pytest.mark.parametrize("kind", ["unknown", "jira", "testrail"])
 def test_connectors_do_not_silently_fall_back(coord, monkeypatch, kind):
     for name in ["JIRA_BASE_URL", "TESTRAIL_BASE_URL"]:

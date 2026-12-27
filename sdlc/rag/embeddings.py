@@ -35,7 +35,7 @@ class SBERTEmbedder(Embedder):
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as error:
-            raise ValueError("Install sentence-transformers before selecting EMBEDDING_BACKEND=sbert") from error
+            raise ValueError("Install sentence-transformers to use Hugging Face embeddings") from error
         self.model_name, self.revision, self.batch_size = model, revision, batch_size
         self.model = SentenceTransformer(model, revision=revision, device="cpu")
         dimension = getattr(self.model, "get_embedding_dimension", None) or self.model.get_sentence_embedding_dimension
@@ -55,7 +55,7 @@ class SBERTEmbedder(Embedder):
         if self.resolved_revision is None and revision and re.fullmatch(r"[0-9a-fA-F]{40,64}", revision):
             self.resolved_revision = revision
         if self.resolved_revision is None:
-            raise ValueError("Cannot identify semantic model revision. Set SBERT_REVISION to an immutable commit id.")
+            raise ValueError("Cannot identify the Hugging Face model revision.")
 
     @property
     def signature(self):
@@ -90,7 +90,9 @@ def _sbert_embedder(model, revision, batch_size):
 def get_embedder(settings):
     if settings.embedding_backend != "sbert":
         raise ValueError(f"Unsupported embedding backend: {settings.embedding_backend!r}. Use sbert.")
-    revision = settings.sbert_revision
-    if revision is None and settings.sbert_model == "sentence-transformers/all-MiniLM-L6-v2":
-        revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+    revisions = {
+        "BAAI/bge-small-en-v1.5": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+        "sentence-transformers/all-MiniLM-L6-v2": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    }
+    revision = settings.sbert_revision or revisions.get(settings.sbert_model)
     return _sbert_embedder(settings.sbert_model, revision, settings.embedding_batch_size)

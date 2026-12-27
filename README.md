@@ -708,8 +708,7 @@ See `sdlc/config.py` for the defaults and supported environment overrides.
 | Setting | Default / meaning |
 | --- | --- |
 | `CHUNK_WORDS`, `CHUNK_OVERLAP` | 160 / 30 words; atomic units may exceed the word target |
-| `EMBEDDING_BACKEND` | sbert |
-| `SBERT_MODEL`, `SBERT_REVISION` | all-MiniLM-L6-v2 at a pinned revision; 384 dimensions |
+| `HUGGINGFACE_EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5`; revision is pinned internally |
 | `EMBEDDING_BATCH_SIZE` | 32 |
 | `RETRIEVAL_MODE`, `RETRIEVAL_CANDIDATES`, `RRF_K` | hybrid / 40 per channel / 60 |
 | `MIN_RELEVANCE`, `MIN_VECTOR_SCORE` | 0 / 0 |

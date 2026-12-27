@@ -41,7 +41,7 @@ def offline_cli():
 
 @pytest.fixture(autouse=True)
 def use_offline_test_embeddings(monkeypatch):
-    monkeypatch.setenv("EMBEDDING_BACKEND", "sbert")
+    monkeypatch.setenv("HUGGINGFACE_EMBEDDING_MODEL", "test-dim-4096")
     monkeypatch.setattr(embeddings, "_sbert_embedder", fixture_model)
 
 
