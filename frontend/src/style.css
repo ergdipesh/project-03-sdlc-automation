@@ -571,6 +571,19 @@ header select {
   width: 100%;
 }
 
+.project-delete {
+  width: 100%;
+  margin-bottom: 10px;
+  border-color: var(--border);
+  background: transparent;
+  color: var(--danger);
+}
+
+.project-delete:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .create input {
   width: 100%;
 }

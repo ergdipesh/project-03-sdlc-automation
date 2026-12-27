@@ -221,6 +221,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   const base = "/projects/" + project,
     runBase = base + "/runs/" + runId;
   const kind = artifactTab[tab] ?? "stories";
+  const selectedProject = projects.find((item) => item.id === project);
   const hasDocuments = Object.keys(documents).length > 0;
   const needsManualReview = state?.semantic_review.method === "review_incomplete";
   useEffect(() => {
@@ -254,12 +255,12 @@ function App({ username, logout }: { username: string; logout: () => void }) {
     setState(snapshot);
     setImpact(changes);
   }
-  async function action(fn: () => Promise<unknown>) {
+  async function action(fn: () => Promise<unknown>, refreshAfter = true) {
     setError("");
     setBusy(true);
     try {
       await fn();
-      await refresh();
+      if (refreshAfter) await refresh();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -274,18 +275,45 @@ function App({ username, logout }: { username: string; logout: () => void }) {
   useEffect(() => {
     setState(null);
     setEditing(null);
-    const poll = () => void refresh().catch((e) => setError(String(e)));
+    const selection = project + ":" + runId;
+    const poll = () => void refresh().catch((e) => {
+      if (context.current === selection) setError(String(e));
+    });
     poll();
     const timer = setInterval(poll, 2000);
     return () => clearInterval(timer);
   }, [project, runId]);
+  function selectProject(id: string) {
+    context.current = id + ":";
+    settingsDirty.current = false;
+    submittedJob.current = null;
+    setProject(id);
+    setRunId("");
+    setRuns([]);
+    setDocuments({});
+    setJobs([]);
+    setState(null);
+    setEditing(null);
+    setImpact(null);
+  }
   async function create() {
     await action(async () => {
       const p = await api<Project>("/projects", "POST", { name });
       setProjects(await api<Project[]>("/projects"));
-      setRunId("");
-      setProject(p.id);
+      selectProject(p.id);
     });
+  }
+  async function deleteProject() {
+    if (!selectedProject || busy) return;
+    if (!window.confirm(
+      `Permanently delete "${selectedProject.name}"? Its local documents, runs, approvals, and feedback will be removed.`,
+    )) return;
+    await action(async () => {
+      await api("/projects/" + encodeURIComponent(selectedProject.id), "DELETE");
+      setProjects((items) => items.filter((item) => item.id !== selectedProject.id));
+      selectProject("");
+      setError("");
+    }, false);
   }
   async function decide(kind: ArtifactKind, artifact: Artifact, decision: "approved" | "rejected") {
     await action(() =>
@@ -347,12 +375,8 @@ function App({ username, logout }: { username: string; logout: () => void }) {
               Project
               <select
                 value={project}
-                onChange={(e) => {
-                  settingsDirty.current = false;
-                  submittedJob.current = null;
-                  setRunId("");
-                  setProject(e.target.value);
-                }}
+                disabled={busy}
+                onChange={(e) => selectProject(e.target.value)}
               >
                 <option value="">Select project</option>
                 {projects.map((p) => (
@@ -362,6 +386,10 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                 ))}
               </select>
             </label>
+            <button type="button" className="project-delete" disabled={!selectedProject || busy}
+              onClick={() => void deleteProject()}>
+              Delete project
+            </button>
             <div className="create">
               <input
                 aria-label="New project name"
