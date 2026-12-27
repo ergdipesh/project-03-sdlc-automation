@@ -8,7 +8,7 @@ from .validation import GenerateRequest
 
 def evaluate(settings):
     with tempfile.TemporaryDirectory(prefix="sdlc-agent-eval-") as directory:
-        workbench = Workbench(replace(settings, data_dir=Path(directory), llm_provider="mock", embedding_backend="hashing", reranker="none"))
+        workbench = Workbench(replace(settings, data_dir=Path(directory), llm_provider="mock", reranker="none"))
         try:
             project = workbench.create("Offline evaluation")["id"]
             document = Path(__file__).resolve().parents[1] / "sample_docs" / "sample_brd.md"

@@ -13,7 +13,7 @@ from sdlc.config import Settings
 from sdlc.ingestion.chunking import chunk_sections
 from sdlc.ingestion.parsers import Section, parse_document, parse_pdf
 from sdlc.memory import LongTermMemory
-from sdlc.rag.embeddings import HashingEmbedder
+from tests.conftest import FixtureEmbedder
 from sdlc.rag.tokens import TokenCounter
 from sdlc.rag.vectorstore import VectorStore
 
@@ -257,7 +257,7 @@ def test_failed_version_publication_rolls_back_history_and_active_chunks(coord, 
 
 
 def test_model_compatibility_cannot_be_inferred_from_dimension_alone(coord):
-    class DifferentModel(HashingEmbedder):
+    class DifferentModel(FixtureEmbedder):
         @property
         def signature(self):
             return super().signature | {"model": "different-model-same-dimension"}
@@ -268,7 +268,7 @@ def test_model_compatibility_cannot_be_inferred_from_dimension_alone(coord):
 def test_explicit_reindex_preserves_sources_and_rebuilds_memory(coord):
     coord.long.remember("Use Given When Then criteria")
     ids = {c.id for c in coord.store.chunks}
-    settings = Settings(data_dir=coord.s.data_dir, llm_provider="mock", embedding_backend="hashing", hashing_dimensions=128)
+    settings = Settings(data_dir=coord.s.data_dir, llm_provider="mock", sbert_model="test-dim-128")
     with pytest.raises(ValueError, match="mismatch"):
         Coordinator(settings)
     rebuilt = Coordinator(settings, rebuild_embeddings=True)

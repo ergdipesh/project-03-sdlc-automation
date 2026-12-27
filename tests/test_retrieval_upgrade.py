@@ -268,10 +268,11 @@ def test_query_artifact_workflow_accepts_retrieval_and_source_controls(client):
 
 
 def test_cli_search_versions_evaluation_and_reindex(tmp_path):
-    env = os.environ | {"DATA_DIR": str(tmp_path / "data"), "LLM_PROVIDER": "mock", "EMBEDDING_BACKEND": "hashing",
+    env = os.environ | {"DATA_DIR": str(tmp_path / "data"), "LLM_PROVIDER": "mock", "EMBEDDING_BACKEND": "sbert",
                         "PYTHONIOENCODING": "utf-8"}
     def cli(*args, environment=None):
-        result = subprocess.run([sys.executable, "cli.py", *args], cwd=ROOT, env=environment or env,
+        result = subprocess.run([sys.executable, "-c", "from tests.conftest import offline_cli; offline_cli()", *args],
+                                cwd=ROOT, env=environment or env,
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         assert result.returncode == 0, result.stderr
         return result.stdout
@@ -280,8 +281,28 @@ def test_cli_search_versions_evaluation_and_reindex(tmp_path):
     assert hits and hits[0]["version"] == 1
     cli("ingest", "sample_docs/sample_brd.md")
     assert len(json.loads(cli("versions", "sample_brd.md"))) == 2
-    new_env = env | {"HASHING_DIMENSIONS": "256"}
-    assert json.loads(cli("reindex", environment=new_env))["embedding"]["dimensions"] == 256
+    from sdlc.workbench import Workbench
+
+    workbench = Workbench(Settings(data_dir=tmp_path / "data", llm_provider="mock"))
+    project = workbench.create("Semantic migration")["id"]
+    try:
+        workspace = workbench.coordinator(project)
+        workspace.ingest_file("sample_docs/sample_brd.md")
+        chunk_ids = {chunk.id for chunk in workspace.store.chunks}
+        workspace.long.remember("Use concise acceptance criteria")
+    finally:
+        workbench.executor.shutdown(wait=True)
+    new_env = env | {"SBERT_MODEL": "test-dim-256"}
+    reindexed = json.loads(cli("reindex", "--all-projects", environment=new_env))
+    assert reindexed["embedding"]["dimensions"] == 256
+    assert reindexed["projects"][project] == {"chunks": len(chunk_ids), "memory_notes": 1}
+    migrated = Workbench(Settings(data_dir=tmp_path / "data", llm_provider="mock", sbert_model="test-dim-256"))
+    try:
+        workspace = migrated.coordinator(project)
+        assert {chunk.id for chunk in workspace.store.chunks} == chunk_ids
+        assert workspace.long.recall("concise acceptance criteria") == ["Use concise acceptance criteria"]
+    finally:
+        migrated.executor.shutdown(wait=True)
     assert json.loads(cli("search", "login", environment=new_env))
     output = tmp_path / "evaluation.json"
     report = json.loads(cli("evaluate", "--k", "3", "--mode", "hybrid", "--output", str(output)))

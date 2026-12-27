@@ -62,7 +62,8 @@ def main():
     versions = commands.add_parser("versions")
     versions.add_argument("document")
     commands.add_parser("evaluate-agents", help="Evaluate the complete offline project workflow")
-    commands.add_parser("reindex", help="Explicitly rebuild active index and memory embeddings, retaining source versions")
+    reindex = commands.add_parser("reindex", help="Rebuild index and memory embeddings, retaining source versions")
+    reindex.add_argument("--all-projects", action="store_true", help="Also rebuild every project workspace")
     evaluate = commands.add_parser("evaluate")
     evaluate.add_argument("--k", type=int, default=3)
     evaluate.add_argument("--mode", choices=["all", "hybrid", "vector", "keyword"], default="all")
@@ -89,7 +90,22 @@ def main():
             embedder = get_embedder(settings)
             store = VectorStore(settings.data_dir / "index", embedder, rebuild=True)
             memory = LongTermMemory(settings.data_dir / "long_term_memory.json", embedder, settings, rebuild=True)
-            print(json.dumps({"chunks": len(store.chunks), "memory_notes": len(memory.notes), "embedding": embedder.signature}))
+            report = {"chunks": len(store.chunks), "memory_notes": len(memory.notes), "embedding": embedder.signature}
+            if args.all_projects:
+                projects = {}
+                root = settings.data_dir / "projects"
+                for config in sorted(root.glob("*/project.json")):
+                    workspace = config.parent / "workspace"
+                    if not workspace.exists():
+                        continue
+                    if workspace.resolve() != root.resolve() / config.parent.name / "workspace":
+                        raise ValueError(f"Project workspace escaped its storage directory: {config.parent.name}")
+                    project_store = VectorStore(workspace / "index", embedder, rebuild=True)
+                    project_memory = LongTermMemory(workspace / "long_term_memory.json", embedder, settings, rebuild=True)
+                    projects[config.parent.name] = {"chunks": len(project_store.chunks),
+                                                   "memory_notes": len(project_memory.notes)}
+                report["projects"] = projects
+            print(json.dumps(report))
             return
         coordinator = Coordinator()
         if args.cmd == "ingest":

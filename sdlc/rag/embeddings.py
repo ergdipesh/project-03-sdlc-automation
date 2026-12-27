@@ -3,6 +3,7 @@ import hashlib
 import re
 from pathlib import Path
 from abc import ABC, abstractmethod
+from functools import lru_cache
 
 import numpy as np
 
@@ -29,22 +30,6 @@ class Embedder(ABC):
     def signature(self): ...
 
 
-class HashingEmbedder(Embedder):
-    def __init__(self, dim=4096):
-        from sklearn.feature_extraction.text import HashingVectorizer
-        self.dim = dim
-        self.vec = HashingVectorizer(n_features=dim, ngram_range=(1, 2), alternate_sign=False,
-                                     norm="l2", stop_words="english", lowercase=True)
-
-    @property
-    def signature(self):
-        return {"backend": "hashing", "model": "hashing-word-ngrams-v1", "dimensions": self.dim,
-                "normalized": True, "input_format": "heading-path-v1"}
-
-    def embed(self, texts):
-        return self.vec.transform(texts).toarray().astype("float32")
-
-
 class SBERTEmbedder(Embedder):
     def __init__(self, model, revision=None, batch_size=32):
         try:
@@ -52,7 +37,9 @@ class SBERTEmbedder(Embedder):
         except ImportError as error:
             raise ValueError("Install sentence-transformers before selecting EMBEDDING_BACKEND=sbert") from error
         self.model_name, self.revision, self.batch_size = model, revision, batch_size
-        self.model = SentenceTransformer(model, revision=revision)
+        self.model = SentenceTransformer(model, revision=revision, device="cpu")
+        dimension = getattr(self.model, "get_embedding_dimension", None) or self.model.get_sentence_embedding_dimension
+        self.dimensions = dimension()
         first = self.model[0]
         config = getattr(getattr(first, "auto_model", None), "config", None)
         self.resolved_revision = getattr(config, "_commit_hash", None)
@@ -73,7 +60,7 @@ class SBERTEmbedder(Embedder):
     @property
     def signature(self):
         return {"backend": "sbert", "model": self.model_name, "revision": self.resolved_revision,
-                "dimensions": self.model.get_sentence_embedding_dimension(), "normalized": True,
+                "dimensions": self.dimensions, "normalized": True,
                 "input_format": "heading-path-v1", "pooling": "mean-window-v1"}
 
     def embed(self, texts):
@@ -95,9 +82,15 @@ class SBERTEmbedder(Embedder):
         return normalize(result)
 
 
+@lru_cache(maxsize=2)
+def _sbert_embedder(model, revision, batch_size):
+    return SBERTEmbedder(model, revision, batch_size)
+
+
 def get_embedder(settings):
-    if settings.embedding_backend == "hashing":
-        return HashingEmbedder(settings.hashing_dimensions)
-    if settings.embedding_backend == "sbert":
-        return SBERTEmbedder(settings.sbert_model, settings.sbert_revision, settings.embedding_batch_size)
-    raise ValueError(f"Unsupported embedding backend: {settings.embedding_backend!r}")
+    if settings.embedding_backend != "sbert":
+        raise ValueError(f"Unsupported embedding backend: {settings.embedding_backend!r}. Use sbert.")
+    revision = settings.sbert_revision
+    if revision is None and settings.sbert_model == "sentence-transformers/all-MiniLM-L6-v2":
+        revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+    return _sbert_embedder(settings.sbert_model, revision, settings.embedding_batch_size)

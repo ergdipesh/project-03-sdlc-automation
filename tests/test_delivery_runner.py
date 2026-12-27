@@ -34,7 +34,7 @@ def test_real_container_runs_offline_mock_delivery(tmp_path):
     from sdlc.workbench import Workbench
     from sdlc.workbench_api import GitHubRequest, StageRequest
 
-    bench = Workbench(Settings(data_dir=tmp_path, llm_provider="mock", embedding_backend="hashing"))
+    bench = Workbench(Settings(data_dir=tmp_path, llm_provider="mock"))
     try:
         project = bench.create("Intake demo")["id"]
         bench.coordinator(project).ingest_file("sample_docs/delivery_intake.md")

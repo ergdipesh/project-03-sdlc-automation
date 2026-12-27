@@ -13,14 +13,15 @@ Windows PowerShell:
 ```powershell
 cd C:\Users\Sunny\project-03-sdlc-automation
 uv venv --python 3.11
-uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+uv pip install --python .venv\Scripts\python.exe --torch-backend cpu -r requirements.txt
 Copy-Item .env.example .env
 ```
 
 Keep only `LLM_PROVIDER` and provider/integration credentials in `.env`.
 Edit `sdlc/config.py` for model names, storage, embeddings, retrieval, OCR,
 timeouts and integration targets. Restart the API after changing settings.
-The default mock provider and hashing embeddings work offline without keys or downloads.
+The mock provider works without an LLM key. Local MiniLM embeddings download public weights
+on first use, then can run from the cache offline.
 
 Build React from the repository root before starting the API (also after UI changes).
 
@@ -226,7 +227,8 @@ Key design choices
 - **Traceability:** LLM cites `S1..Sn`; labels are mapped back to chunk ids, hallucinated citations are dropped; stories without a valid source are discarded.
 - **Coverage gate:** every acceptance criterion must be covered by ≥1 test; gaps are fed to the RefinementAgent.
 - **Context control:** source context respects token and character budgets; full model prompts reserve output tokens and fail explicitly rather than truncating requirements.
-- **Swappable parts:** LLM (`mock|anthropic|openai`), embeddings (`hashing|sbert`), vector store (tiny interface; swap for Chroma/FAISS/pgvector).
+- **Swappable parts:** LLM (`mock|anthropic|openai`) and local Sentence Transformers model.
+  Chroma handles dense retrieval.
 
 ## Quick start (PowerShell)
 ```powershell
@@ -245,13 +247,12 @@ uvicorn sdlc.api:app --reload    # API docs: http://localhost:8000/docs
 ```
 
 Docker Compose builds and serves the API and React workbench together on port 8000.
-For SBERT retrieval, install `sentence-transformers` into the same environment and set
-`EMBEDDING_BACKEND=sbert`; rebuild existing indexes when changing embedding backends.
+Rebuild existing indexes when switching to MiniLM or changing the embedding model.
 
 ## Status / honest notes
 - The offline regression suite uses **MockLLM** and scripted responses. It checks the pipeline and failure handling, not real-model output quality.
 - Jira/TestRail connectors follow the public REST APIs but were **not run against live instances**; try a sandbox project first. The explicit `mock` target is API-compatible and writes generic legacy records to `data/exports/`; project publishing uses separate `mock_jira` and `mock_testrail` stores under `data/exports/jira/` and `data/exports/testrail/`. Unsupported integrations and missing real configuration raise explicit errors; they never silently switch providers.
-- Default embeddings are hashed n-grams (lexical), fine for demos; use sbert for true semantic search.
+- Default embeddings are 384-dimensional MiniLM vectors computed locally on CPU.
 - Classroom authentication assumes localhost and a shared workspace.
 
 ## Layout
@@ -554,32 +555,32 @@ no automatic remapping of old requirement ids is attempted.
 
 ### Semantic embeddings and compatibility
 
-`EMBEDDING_BACKEND=hashing` remains the zero-download default for offline demonstrations. Hashing
-vectors are lexical features, not learned semantic embeddings. `EMBEDDING_BACKEND=sbert` enables
-local Sentence Transformers sentence embeddings with configurable model, immutable revision and
-batch size. Long inputs are encoded in tokenizer windows and mean-pooled so the embedding does
+The default `sbert` backend uses Hugging Face's `sentence-transformers/all-MiniLM-L6-v2` locally.
+The default model revision is pinned. The first load downloads the public weights. Set
+`HF_HUB_OFFLINE=1` to use the cached weights with networking disabled. Long inputs are encoded
+in tokenizer windows and mean-pooled so the embedding does
 not silently drop the end of a long atomic requirement. Heading context is included in embedding
 input without changing source evidence.
 
 ```powershell
-uv pip install --python .venv\Scripts\python.exe sentence-transformers
-# Configure embedding_backend, sbert_model and optionally sbert_revision in sdlc/config.py.
-python cli.py reindex
+# Stop the API before migrating an existing workspace.
+.venv\Scripts\python.exe cli.py reindex --all-projects
 ```
 
 The active index and long-term feedback memory persist embedding descriptors. Compatibility includes
 backend/model identity, dimensions, normalization, text-input policy, and the resolved semantic model
 commit or local model-file fingerprint. Equal vector dimensions do not establish compatibility.
 Unknown legacy vectors are only adopted after equality against the configured encoder. Mismatches
-fail with an explicit reindex instruction, never an automatic hashing/mock fallback.
+fail with an explicit reindex instruction.
 
-`python cli.py reindex` rebuilds active chunk and feedback embeddings while retaining chunk ids,
-original text and archived versions. Stop other index writers first. Index and memory each commit
+`python cli.py reindex` rebuilds the root index and feedback embeddings. `--all-projects` also
+rebuilds each project workspace. Both retain chunk ids, original text and archived versions.
+Stop other index writers first. Index and memory each commit
 atomically; the two files do not form one cross-file transaction. If a rebuild is interrupted, rerun
 it before restarting the API. Model loading may download weights when a semantic backend or
 reranker is explicitly enabled. Pin revisions for reproducible deployments.
 
-The optional integrations follow the [SentenceTransformer API](https://sbert.net/docs/package_reference/sentence_transformer/model.html)
+The model integrations follow the [SentenceTransformer API](https://sbert.net/docs/package_reference/sentence_transformer/model.html)
 and [CrossEncoder API](https://sbert.net/docs/package_reference/cross_encoder/model.html).
 
 ### Hybrid ranking, thresholds and neighbors
@@ -698,8 +699,8 @@ See `sdlc/config.py` for the defaults and supported environment overrides.
 | Setting | Default / meaning |
 | --- | --- |
 | `CHUNK_WORDS`, `CHUNK_OVERLAP` | 160 / 30 words; atomic units may exceed the word target |
-| `EMBEDDING_BACKEND`, `HASHING_DIMENSIONS` | hashing / 4096 |
-| `SBERT_MODEL`, `SBERT_REVISION` | MiniLM model from the existing configuration; immutable resolved revision persisted |
+| `EMBEDDING_BACKEND` | sbert |
+| `SBERT_MODEL`, `SBERT_REVISION` | all-MiniLM-L6-v2 at a pinned revision; 384 dimensions |
 | `EMBEDDING_BATCH_SIZE` | 32 |
 | `RETRIEVAL_MODE`, `RETRIEVAL_CANDIDATES`, `RRF_K` | hybrid / 40 per channel / 60 |
 | `MIN_RELEVANCE`, `MIN_VECTOR_SCORE` | 0 / 0 |
@@ -718,7 +719,7 @@ resolve original requirement references to current source chunks, so they surviv
 revision ids. The fixture includes exact ids, business rules, numeric limits, paraphrases and a
 multi-topic query. It is a classroom diagnostic rather than a production benchmark or held-out study.
 
-Latest local run: hashing embeddings, no reranker, K=3, default configuration.
+Historical baseline: hashing embeddings, no reranker, K=3.
 
 | Method | Recall@3 | Precision@3 | MRR |
 | --- | ---: | ---: | ---: |
@@ -726,7 +727,7 @@ Latest local run: hashing embeddings, no reranker, K=3, default configuration.
 | BM25 keyword | 1.000000 | 0.357143 | 1.000000 |
 | Hybrid RRF | 1.000000 | 0.357143 | 0.964286 |
 
-Hybrid improves over the default hashing-vector baseline here; keyword-only ranks best on this
+Hybrid improves over the hashing-vector baseline here; keyword-only ranks best on this
 small lexical fixture. These results do not establish superiority on new documents or measure the
 optional learned semantic/reranking models. See `evaluation/results.json` for per-query results,
 dataset hash, embedding descriptor and retrieval configuration.

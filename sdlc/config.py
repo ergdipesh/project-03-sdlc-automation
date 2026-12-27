@@ -48,14 +48,13 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "mock"))
     anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6"))
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o"))
-    embedding_backend: str = field(default_factory=lambda: os.getenv("EMBEDDING_BACKEND", "hashing"))
+    embedding_backend: str = field(default_factory=lambda: os.getenv("EMBEDDING_BACKEND", "sbert"))
     sbert_model: str = field(default_factory=lambda: os.getenv("SBERT_MODEL", "sentence-transformers/all-MiniLM-L6-v2"))
     data_dir: Path = field(default_factory=data_directory)
     chunk_words: int = field(default_factory=lambda: int(os.getenv("CHUNK_WORDS", "160")))
     chunk_overlap: int = field(default_factory=lambda: int(os.getenv("CHUNK_OVERLAP", "30")))
     context_char_budget: int = field(default_factory=lambda: int(os.getenv("CONTEXT_CHAR_BUDGET", "12000")))  # context control: hard cap on retrieved text sent to the LLM
 
-    hashing_dimensions: int = field(default_factory=lambda: int(os.getenv("HASHING_DIMENSIONS", "4096")))
     sbert_revision: str | None = field(default_factory=lambda: os.getenv("SBERT_REVISION") or None)
     embedding_batch_size: int = field(default_factory=lambda: int(os.getenv("EMBEDDING_BATCH_SIZE", "32")))
     retrieval_mode: str = field(default_factory=lambda: os.getenv("RETRIEVAL_MODE", "hybrid"))
@@ -84,7 +83,7 @@ class Settings:
             raise ValueError("RERANKER must be none or cross_encoder")
         if self.token_backend not in {"conservative", "tiktoken"}:
             raise ValueError("TOKEN_BACKEND must be conservative or tiktoken")
-        for name in ("hashing_dimensions", "embedding_batch_size", "retrieval_candidates", "rrf_k",
+        for name in ("embedding_batch_size", "retrieval_candidates", "rrf_k",
                      "context_token_budget", "max_excel_cells", "llm_context_tokens", "llm_output_tokens", "context_char_budget"):
             if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be a positive integer")
