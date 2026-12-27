@@ -160,7 +160,10 @@ def get_run(run_id: RunId):
 
 @protected.get("/runs/{run_id}/export/{kind}", response_class=PlainTextResponse)
 def export_csv(run_id: RunId, kind: str):
-    run = get_run(run_id)
+    return format_artifact_csv(get_run(run_id), kind)
+
+
+def format_artifact_csv(run, kind: str):
     if kind == "stories":
         rows = [{**s.model_dump(), "acceptance_criteria": " | ".join(s.acceptance_criteria), "sources": ",".join(s.sources),
                  "requirement_ids": ",".join(s.requirement_ids), "criterion_ids": ",".join(s.criterion_ids),

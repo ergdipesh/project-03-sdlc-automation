@@ -5,15 +5,16 @@ from threading import RLock
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, UploadFile, Form, HTTPException
+from fastapi.responses import PlainTextResponse
 from pydantic import Field
 
 from .agents.base import LLMResponseError
 from .auth import require_user
 from . import delivery, engineering
 from .integrations.factory import IntegrationConfigError
-from .models import Text, ValidatedModel
+from .models import RequirementAnalysisReport, RunResult, Text, ValidatedModel
 from .persistence import write_json
-from .validation import GenerateRequest, RequirementRequest, SearchRequest, metadata_filters, retrieval_options
+from .validation import AnalyzeRequest, GenerateRequest, RequirementRequest, SearchRequest, metadata_filters, retrieval_options
 from .workbench import Workbench
 
 router = APIRouter(prefix="/projects", tags=["workbench"])
@@ -119,7 +120,8 @@ def documents(project: str):
 
 
 @router.post("/{project}/documents")
-def upload(project: str, file: UploadFile = File(...), doc_type: str = Form("BRD")):
+def upload(project: str, file: UploadFile = File(...), doc_type: str = Form("BRD"),
+           ocr: bool | None = Form(None)):
     def ingest():
         if not file.filename or Path(file.filename).name != file.filename or "\\" in file.filename:
             raise ValueError("Use a plain filename")
@@ -136,7 +138,7 @@ def upload(project: str, file: UploadFile = File(...), doc_type: str = Form("BRD
                     path.unlink(missing_ok=True)
                     raise
             try:
-                count = service().coordinator(project).ingest_file(path, doc_type, file.filename)
+                count = service().coordinator(project).ingest_file(path, doc_type, file.filename, ocr=ocr)
                 return {"chunks": count, "documents": service().coordinator(project).store.docs()}
             finally:
                 path.unlink(missing_ok=True)
@@ -174,6 +176,13 @@ def state(project: str, run: str):
 @router.get("/{project}/runs/{run}/impact")
 def impact(project: str, run: str):
     return invoke(lambda: service().impact(project, service().state(project, run)))
+
+
+@router.get("/{project}/runs/{run}/export/{kind}", response_class=PlainTextResponse)
+def export(project: str, run: str, kind: str):
+    from .api import format_artifact_csv
+
+    return invoke(lambda: format_artifact_csv(RunResult.model_validate(service().state(project, run)["run"]), kind))
 
 
 @router.post("/{project}/runs/{run}/decisions")
@@ -237,7 +246,8 @@ def source(project: str, chunk_id: str):
 
 @router.post("/{project}/search")
 def search(project: str, req: SearchRequest):
-    return invoke(lambda: [{"text": h.chunk.text, "score": h.score, "scores": h.scores, **h.ref}
+    return invoke(lambda: [{"text": h.chunk.text, "score": h.score, "scores": h.scores,
+                           "is_neighbor": h.is_neighbor, **h.ref}
                            for h in service().coordinator(project).retriever.retrieve(
                                req.query, req.k, metadata_filters(req), **retrieval_options(req))])
 
@@ -246,6 +256,11 @@ def search(project: str, req: SearchRequest):
 def extract(project: str, req: RequirementRequest):
     return invoke(lambda: service().coordinator(project).extract_requirements(
         req.query, req.k, metadata_filters(req), req.mode, req.analyze, retrieval_options(req)))
+
+
+@router.post("/{project}/requirements/analyze", response_model=RequirementAnalysisReport)
+def analyze(project: str, req: AnalyzeRequest):
+    return invoke(lambda: service().coordinator(project).analyze_requirements(req.requirements))
 
 
 class FeedbackReq(ValidatedModel):

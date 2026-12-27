@@ -49,5 +49,6 @@ jobs:
             requirements.txt
             cli.py
             sample_docs/
+            evaluation/retrieval_labels.json
             sample_app/
           if-no-files-found: error

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 import { ProtectedRoute, authorizedFetch } from "./auth";
 import { Delivery, Incidents } from "./delivery";
+import { DocumentVersions, Exports, ExtractRequirements, Feedback, Search, SourceInspection } from "./knowledge";
 type Artifact = { id: string; [key: string]: unknown };
 type RunSummary = { run_id: string; query: string };
 type Job = {
@@ -38,6 +39,8 @@ type State = {
 };
 const tabs = [
   "Documents",
+  "Search",
+  "Extract",
   "Requirements",
   "Stories",
   "Tests",
@@ -45,6 +48,7 @@ const tabs = [
   "Approvals",
   "Integrations",
   "History",
+  "Exports",
   "Settings",
   "Delivery",
   "Incidents",
@@ -194,17 +198,25 @@ function App({ username, logout }: { username: string; logout: () => void }) {
       }),
     );
   }
-  async function upload(file: File) {
+  async function upload(form: HTMLFormElement) {
+    const options = new FormData(form);
+    const files = options.getAll("files").filter((item): item is File => item instanceof File && !!item.name);
     await action(async () => {
-      const body = new FormData();
-      body.append("file", file);
-      body.append("doc_type", "BRD");
-      const response = await authorizedFetch(base + "/documents", {
-        method: "POST",
-        body,
-      });
-      if (!response.ok) throw Error(JSON.stringify(await response.json()));
+      const failed = [];
+      for (const file of files) {
+        const body = new FormData();
+        body.set("file", file);
+        body.set("doc_type", String(options.get("doc_type")));
+        const ocr = options.get("ocr");
+        if (ocr) body.set("ocr", String(ocr));
+        const response = await authorizedFetch(base + "/documents", { method: "POST", body });
+        if (response.status === 401) throw Error("Session expired.");
+        if (!response.ok) failed.push(`${file.name}: ${await response.text()}`);
+      }
+      if (failed.length) throw Error(failed.join("\n"));
     });
+    const input = form.elements.namedItem("files");
+    if (input instanceof HTMLInputElement) input.value = "";
   }
   function artifacts(kind: ArtifactKind) {
     return state?.run[kind] ?? [];
@@ -371,18 +383,26 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                   PDF, DOCX, Markdown, TXT and Excel. Uploading the same name
                   creates a new source version.
                 </p>
-                <input
-                  aria-label="Upload document"
-                  type="file"
-                  accept=".pdf,.docx,.md,.txt,.xlsx,.xlsm"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) void upload(e.target.files[0]);
-                  }}
-                />
+                <form className="knowledge-grid" onSubmit={(event) => {
+                  event.preventDefault();
+                  void upload(event.currentTarget);
+                }}>
+                  <label>Documents<input name="files" type="file" multiple required
+                    accept=".pdf,.docx,.md,.txt,.xlsx,.xlsm" /></label>
+                  <label>Document type<select name="doc_type">
+                    <option>BRD</option><option>PRD</option><option>Test</option><option>Other</option>
+                  </select></label>
+                  <label>OCR for scanned PDFs<select name="ocr">
+                    <option value="">Server default</option><option value="true">Enabled</option>
+                    <option value="false">Disabled</option>
+                  </select></label>
+                  <button disabled={busy}>Upload documents</button>
+                </form>
                 {Object.entries(documents).map(([name, details]) => (
                   <article key={name}>
                     <h3>{name}</h3>
                     <pre>{JSON.stringify(details, null, 2)}</pre>
+                    <DocumentVersions key={base + name} api={api} base={base} name={name} />
                     <button
                       onClick={() =>
                         void action(() =>
@@ -399,7 +419,9 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                 ))}
               </section>
             )}
-            {!state && tab !== "Documents" && (
+            {tab === "Search" && <Search key={base} api={api} base={base} names={Object.keys(documents)} />}
+            {tab === "Extract" && <ExtractRequirements key={base} api={api} base={base} names={Object.keys(documents)} />}
+            {!state && (artifactTab[tab] || ["Traceability", "Approvals", "Integrations", "History", "Exports"].includes(tab)) && (
               <section>
                 Generate a workflow to review requirements, stories and tests.
               </section>
@@ -458,6 +480,12 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                             2,
                           )}
                         </pre>
+                        {Array.isArray(a.sources) && a.sources.map((source, index) => {
+                          const chunkId = typeof source === "string" ? source : source?.chunk_id;
+                          return typeof chunkId === "string" &&
+                            <SourceInspection key={base + chunkId + ":" + index}
+                              api={api} base={base} chunkId={chunkId} />;
+                        })}
                       </details>
                       <div className="actions">
                         <button
@@ -699,10 +727,13 @@ function App({ username, logout }: { username: string; logout: () => void }) {
                 ))}
               </section>
             )}
+            {state && state.run.run_id === runId && tab === "Exports" &&
+              <Exports key={runBase} path={runBase} runId={state.run.run_id} run={state.run} />}
             {tab === "Delivery" && (runId
               ? <Delivery key={runBase} api={api} path={runBase + "/delivery"} />
               : <section>Select a workflow snapshot to generate a delivery bundle.</section>)}
             {tab === "Incidents" && <Incidents key={base} api={api} path={base + "/incidents"} />}
+            {tab === "Settings" && <Feedback key={base} api={api} base={base} />}
             {tab === "Settings" && (
               <section>
                 <h2>Project settings</h2>

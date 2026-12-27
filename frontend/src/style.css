@@ -217,6 +217,44 @@ header {
   font-weight: 600;
 }
 
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px 16px;
+  align-items: end;
+}
+
+.knowledge-grid button {
+  justify-self: start;
+  margin-bottom: 10px;
+}
+
+.knowledge-buttons,
+.knowledge-checkbox {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.knowledge-checkbox input {
+  min-height: auto;
+}
+
+.knowledge-metadata {
+  display: block;
+}
+
+.knowledge-table {
+  overflow-x: auto;
+}
+
+.knowledge-table th,
+.knowledge-table td {
+  padding: 6px 12px;
+  text-align: left;
+}
+
 .account-name {
   max-width: 15ch;
   overflow: hidden;

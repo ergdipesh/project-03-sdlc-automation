@@ -773,6 +773,24 @@ API calls to localhost:8000. No frontend state framework or component framework 
 Legacy API and CLI generation remain available. Direct legacy `/push`
 is intentionally disabled with 409: every publish operation must use the project approval gate.
 
+### Knowledge tools in React
+
+- **Documents** uploads PDF, DOCX, Markdown, text or Excel files into the selected project.
+  Choose a document type and set scanned-PDF OCR to **Server default**, **Enabled**, or
+  **Disabled** for that upload. OCR still requires the server-side Tesseract setup.
+  **Inspect versions** shows active and archived versions, chunk counts and content hashes.
+- **Search** runs vector, keyword or hybrid retrieval with adjustable top-k, relevance threshold,
+  source filters, token budget and related chunks. The reranking control is available when the
+  server has a reranker configured. Expand a hit to inspect its ranking scores and full citation.
+  **Retrieval evaluation** shows Precision@k, Recall@k and MRR on the bundled labeled dataset.
+- **Extract** extracts requirements independently of workflow generation. Choose complete
+  documents or a query with retrieval options. Run analysis during extraction or afterward.
+  Review findings and source evidence, open full citations, or download the report as JSON.
+- **Exports** downloads the selected workflow snapshot as JSON or downloads requirements,
+  findings, stories, test cases and traceability as CSV. Exports include saved edits.
+- **Settings → Reviewer feedback** saves guidance to project-scoped long-term memory for future runs.
+  Existing workflow artifacts also have source inspection under **Traceability and supporting evidence**.
+
 ### Classroom workflow
 
 1. Create a project and upload BRD/PRD documents. Each project has its own index, feedback memory,
