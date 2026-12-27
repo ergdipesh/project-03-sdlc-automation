@@ -286,3 +286,47 @@ def test_cli_search_versions_evaluation_and_reindex(tmp_path):
     output = tmp_path / "evaluation.json"
     report = json.loads(cli("evaluate", "--k", "3", "--mode", "hybrid", "--output", str(output)))
     assert output.exists() and report["results"]["hybrid"]["queries"] == 14
+def test_dense_search_uses_chroma_with_project_and_document_scope(coord, tmp_path, monkeypatch):
+    from sdlc.rag.vectorstore import VectorStore
+
+    source = tmp_path / "separate.md"
+    source.write_text("# Billing\n\nFR-77: The system must export invoice records.", encoding="utf-8")
+    coord.ingest_file(source)
+    store = coord.store
+    expected = {chunk.id for chunk in store.all_chunks({"doc": "separate.md"})}
+    other = VectorStore(tmp_path / "other-index", coord.embedder)
+    other.add(store.all_chunks({"doc": "sample_brd.md"}))
+    calls = []
+    query = type(store._collection).query
+
+    def observe(collection, **kwargs):
+        calls.append((collection.name, set(kwargs["ids"])))
+        return query(collection, **kwargs)
+
+    monkeypatch.setattr(type(store._collection), "query", observe)
+    dense, keyword = store.rankings("export invoices", filters={"doc": "separate.md"})
+    assert dense and keyword
+    assert {chunk.id for chunk, _ in dense} <= expected
+    assert calls == [(store._collection.name, expected)]
+    assert other._collection.name != store._collection.name
+    assert other.search("export invoices", filters={"doc": "separate.md"}) == []
+
+
+def test_failed_chroma_stage_keeps_previous_search_and_snapshot(coord, monkeypatch):
+    store = coord.store
+    snapshot = store.dir / "index.npz"
+    before = snapshot.read_bytes()
+    original = store._collection.name
+    original_hits = store.search("login")
+    collection_names = {collection.name for collection in store._client.list_collections()}
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("Chroma insertion failed")
+
+    monkeypatch.setattr(type(store._collection), "add", fail)
+    with pytest.raises(RuntimeError, match="Chroma insertion failed"):
+        coord.ingest_file("sample_docs/sample_brd.md")
+    assert snapshot.read_bytes() == before
+    assert store._collection.name == original
+    assert store.search("login") == original_hits
+    assert {collection.name for collection in store._client.list_collections()} == collection_names

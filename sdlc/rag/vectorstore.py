@@ -1,57 +1,115 @@
-"""One atomic local snapshot: active chunks, vectors, model identity and archived document versions."""
+"""In-memory Chroma search backed by the existing atomic recovery snapshot."""
 import hashlib
 import json
+import logging
 import os
 import tempfile
 from copy import deepcopy
 from pathlib import Path
 from threading import RLock
+from uuid import uuid4
+from weakref import finalize
 
+import chromadb
 import numpy as np
+from chromadb.config import Settings as ChromaSettings
 
 from ..ingestion.chunking import Chunk, document_id
 from ..validation import SearchRequest
 from .embeddings import embedding_text, normalize
 from .keyword import bm25_scores
 
+logger = logging.getLogger(__name__)
+
+
+def _release_collection(client, name):
+    try:
+        client.delete_collection(name)
+    except Exception:
+        # Cleanup must not undo a successfully published snapshot.
+        logger.warning("Could not release temporary Chroma collection %s", name)
+
 
 class VectorStore:
     def __init__(self, path, embedder, rebuild=False):
         self.dir, self.embedder = Path(path), embedder
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.chunks, self.matrix, self.history = [], None, []
+        self.chunks, self.history = [], []
         self._lock = RLock()
+        self._client = chromadb.EphemeralClient(settings=ChromaSettings(anonymized_telemetry=False))
+        self._collection = None
+        self._cleanup = None
         self._load(rebuild)
+
+    @property
+    def matrix(self):
+        """Return active embeddings in chunk order for snapshots and legacy index readers."""
+        with self._lock:
+            if self._collection is None:
+                return None
+            batch_size = self._client.get_max_batch_size()
+            vectors = {}
+            ids = [chunk.id for chunk in self.chunks]
+            for start in range(0, len(ids), batch_size):
+                result = self._collection.get(ids=ids[start:start + batch_size], include=["embeddings"])
+                vectors.update(zip(result["ids"], result["embeddings"], strict=True))
+            return np.asarray([vectors[chunk_id] for chunk_id in ids], dtype="float32")
+
+    def _stage_collection(self, chunks, vectors):
+        if not chunks:
+            return None
+        collection = self._client.create_collection(
+            name=f"sdlc-{uuid4().hex}", embedding_function=None,
+            configuration={"hnsw": {"space": "cosine"}},
+        )
+        try:
+            batch_size = self._client.get_max_batch_size()
+            for start in range(0, len(chunks), batch_size):
+                end = start + batch_size
+                collection.add(ids=[chunk.id for chunk in chunks[start:end]], embeddings=vectors[start:end])
+        except BaseException:
+            _release_collection(self._client, collection.name)
+            raise
+        return collection
+
+    def _activate_collection(self, collection):
+        if self._cleanup is not None:
+            self._cleanup()
+        self._collection = collection
+        self._cleanup = finalize(self, _release_collection, self._client, collection.name) if collection else None
 
     def _load(self, rebuild):
         snapshot = self.dir / "index.npz"
         descriptor = None
+        matrix = None
         if snapshot.exists():
             with np.load(snapshot, allow_pickle=False) as data:
                 self.chunks = [Chunk(**c) for c in json.loads(str(data["chunks"]))]
-                self.matrix = data["vectors"] if self.chunks else None
+                matrix = data["vectors"] if self.chunks else None
                 self.history = json.loads(str(data["history"])) if "history" in data else []
                 descriptor = json.loads(str(data["embedding"])) if "embedding" in data else None
         elif (self.dir / "chunks.json").exists() and (self.dir / "vectors.npy").exists():
             self.chunks = [Chunk(**c) for c in json.loads((self.dir / "chunks.json").read_text(encoding="utf-8"))]
-            self.matrix = np.load(self.dir / "vectors.npy", allow_pickle=False) if self.chunks else None
+            matrix = np.load(self.dir / "vectors.npy", allow_pickle=False) if self.chunks else None
         for chunk in self.chunks:
             chunk.metadata.setdefault("doc_id", document_id(chunk.metadata["doc"]))
             chunk.metadata.setdefault("version", 1)
         if not self.chunks:
             return
-        if (self.matrix.ndim != 2 or len(self.matrix) != len(self.chunks) or not np.isfinite(self.matrix).all()
+        if (matrix.ndim != 2 or len(matrix) != len(self.chunks) or not np.isfinite(matrix).all()
                 or len({c.id for c in self.chunks}) != len(self.chunks)):
             raise ValueError("Corrupt index: chunk/vector rows or identifiers are inconsistent")
-        compatible = descriptor == self.embedder.signature and self.matrix.shape[1] == self.embedder.signature["dimensions"]
+        compatible = descriptor == self.embedder.signature and matrix.shape[1] == self.embedder.signature["dimensions"]
         if descriptor is None and not rebuild:
             # Legacy provenance is accepted only after actual vector equality, never inferred from dimension alone.
             expected = self._embed(self.chunks)
-            compatible = expected.shape == self.matrix.shape and np.allclose(expected, self.matrix, atol=1e-6)
+            compatible = expected.shape == matrix.shape and np.allclose(expected, matrix, atol=1e-6)
         if rebuild:
             self._commit(self.chunks, self._embed(self.chunks), self.history)
         elif not compatible:
             raise ValueError("Embedding model/index mismatch. Run 'python cli.py reindex' with the desired embedding configuration.")
+        else:
+            self._activate_collection(self._stage_collection(self.chunks, matrix))
 
     def _save(self, chunks, matrix, history):
         with tempfile.NamedTemporaryFile(dir=self.dir, suffix=".npz", delete=False) as tmp:
@@ -74,8 +132,15 @@ class VectorStore:
 
     def _commit(self, chunks, matrix, history=None):
         history = self.history if history is None else history
-        self._save(chunks, matrix, history)
-        self.chunks, self.matrix, self.history = chunks, matrix, history
+        collection = self._stage_collection(chunks, matrix)
+        try:
+            self._save(chunks, matrix, history)
+        except BaseException:
+            if collection is not None:
+                _release_collection(self._client, collection.name)
+            raise
+        self.chunks, self.history = chunks, history
+        self._activate_collection(collection)
 
     def _embed(self, chunks):
         vectors = normalize(self.embedder.embed([embedding_text(c) for c in chunks]))
@@ -88,7 +153,8 @@ class VectorStore:
             return
         with self._lock:
             vectors = self._embed(chunks)
-            self._commit(self.chunks + chunks, vectors if self.matrix is None else np.vstack([self.matrix, vectors]))
+            existing = self.matrix
+            self._commit(self.chunks + chunks, vectors if existing is None else np.vstack([existing, vectors]))
 
     def replace_doc(self, doc, chunks):
         if not chunks:
@@ -186,11 +252,18 @@ class VectorStore:
         with self._lock:
             eligible = [i for i, c in enumerate(self.chunks) if self._match(c.metadata, filters)]
             dense, lexical = [], []
-            if vector and self.matrix is not None:
+            if vector and self._collection is not None and eligible and limit > 0:
                 q = normalize(self.embedder.embed([query]))[0]
-                scores = self.matrix @ q
-                dense = [(self.chunks[i], float(scores[i])) for i in sorted(eligible, key=lambda i: (-scores[i], self.chunks[i].id))
-                         if scores[i] > min_vector_score][:limit]
+                if q.any():
+                    by_id = {self.chunks[i].id: self.chunks[i] for i in eligible}
+                    result = self._collection.query(
+                        query_embeddings=[q.tolist()], ids=list(by_id),
+                        n_results=min(limit, len(by_id)), include=["distances"],
+                    )
+                    matches = [(by_id[chunk_id], 1.0 - distance) for chunk_id, distance in
+                               zip(result["ids"][0], result["distances"][0], strict=True)]
+                    dense = sorted(((chunk, score) for chunk, score in matches if score > min_vector_score),
+                                   key=lambda item: (-item[1], item[0].id))
             if keyword and eligible:
                 scores = bm25_scores(query, [embedding_text(self.chunks[i]) for i in eligible])
                 lexical = [(self.chunks[eligible[i]], float(scores[i]))

@@ -284,10 +284,12 @@ refinement still fails, the current result is retained with a note and uncovered
 ### Document replacement and identifiers
 
 Parsing and chunking finish before replacement starts. Empty documents are rejected.
-The store builds replacement embeddings and a new index without mutating the active
-index. Metadata and vectors are staged together in `data/index/index.npz`, flushed,
-and committed with a same-directory atomic rename. In-memory state changes only after
-that succeeds. Parse, embedding and persistence failures preserve the previous index.
+The store builds a replacement collection in Chroma's in-memory client without changing the
+active collection. Metadata and embeddings are saved to the existing `index.npz` recovery
+snapshot using an atomic rename. The collection becomes active after that succeeds.
+Chroma reloads from the snapshot on restart. Existing documents and versions migrate
+automatically on load, with no upload required. Parse, embedding, Chroma and snapshot failures
+preserve the previous active index.
 The in-process lock serializes reads and writes for a single store instance.
 
 Legacy `chunks.json` + `vectors.npy` indexes are accepted only if their vectors can be verified
@@ -584,7 +586,7 @@ and [CrossEncoder API](https://sbert.net/docs/package_reference/cross_encoder/mo
 
 For each query, filters select eligible active-version chunks before ranking:
 
-1. Compute independent vector cosine and BM25 keyword candidate lists. Keyword candidates are
+1. Compute independent Chroma cosine and BM25 keyword candidate lists. Keyword candidates are
    not constrained to the vector shortlist. Exact original ids such as `FR-5` remain keyword tokens.
 2. Fuse ranks with `RRF(chunk) = sum(1 / (RRF_K + rank))`. Raw BM25 magnitudes are never treated
    as comparable to cosine scores. `RETRIEVAL_CANDIDATES` controls the per-channel candidate pool,
@@ -752,7 +754,8 @@ Redis were not introduced; the local React workbench is described below.
 
 The existing ingestion/RAG stack is reused. The primary application now adds isolated projects,
 versioned artifacts, human review, semantic quality review, background jobs and approval-only
-publishing. FastAPI, in-memory NumPy retrieval and local JSON persistence remain the backend.
+publishing. FastAPI and local JSON persistence remain the backend. Dense retrieval uses Chroma's
+embedded in-memory client with the configured local embeddings and no separate Chroma server.
 No PostgreSQL, pgvector, Redis, Celery, external vector database or cloud deployment is required.
 
 ### Launch
@@ -828,7 +831,7 @@ Project data lives in `DATA_DIR/projects/<project-id>/`:
 
 ```text
 project.json                  name and project integration mode
-workspace/index/index.npz     existing versioned document index
+workspace/index/index.npz     recovery snapshot for in-memory Chroma and archived citations
 workspace/long_term_memory.json
 workspace/exports/MOCK-*.json  simulated external records
 workspace/runs/*.json          generation snapshots
