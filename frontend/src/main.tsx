@@ -907,7 +907,7 @@ function App({ username, logout }: { username: string; logout: () => void }) {
             {state && state.run.run_id === runId && tab === "Exports" &&
               <Exports key={runBase} path={runBase} runId={state.run.run_id} run={state.run} />}
             {tab === "Delivery" && (runId
-              ? <Delivery key={runBase} api={api} path={runBase + "/delivery"} />
+              ? <Delivery key={runBase} api={api} path={runBase + "/delivery"} runId={runId} />
               : <section>Select a workflow snapshot to generate a delivery bundle.</section>)}
             {tab === "Incidents" && <Incidents key={base} api={api} path={base + "/incidents"} />}
             {tab === "Settings" && <Feedback key={base} api={api} base={base} />}

@@ -71,29 +71,38 @@ Tokens expire after 60 minutes.
 Use one backend process. The signing key and logout revocations live in memory,
 so restarting the API signs everyone out.
 
-### Engineering delivery and incidents
+### Greenfield delivery and incidents
 
-1. Upload `sample_docs/delivery_intake.md`, generate a workflow snapshot, then approve its
+1. Upload a BRD or PRD, generate a workflow snapshot, then approve its
    requirements and stories in that order under **Approvals**. Acceptance criteria belong to the stories.
-2. In **Delivery**, generate and approve **Technical design**. The agent reads the Python source
-   and README of the bundled `sample_app/` repository. With Anthropic or OpenAI configured,
-   it receives the approved requirements, stories and criteria.
-3. Generate **Development**. Inspect the changed files and unified diffs. Edit, reject or
-   regenerate as needed, then approve. Proposed source changes are stored under the
-   project's `engineering/` directory as JSON. The sample checkout is read-only to the workflow.
-4. Generate and approve **Code review**. With a live provider the review is LLM-generated.
-   The mock provider returns a classroom checklist and a fixed intake change for the sample BRD.
+2. In **Delivery**, generate and approve **Technical design**. The agent proposes an architecture and
+   a file plan from the approved requirements, stories and criteria. No starter repository is required.
+3. Generate **Development**. The Developer Agent implements the plan from scratch. The supported
+   structure is Python 3.11, standard-library code, an `app.py` entry point with `main()`
+   and a `raise SystemExit(main())` guard, and up to seven
+   optional flat modules named in the approved plan. Edit, reject or regenerate files before approving.
+   Preview source and new-file diffs in Delivery. Workflow state stays under `engineering/`.
+   The workbench also writes readable Python copies under `data/projects/<project-id>/generated_code/<run-id>/`.
+   Use **Download generated code (ZIP)** in Delivery to get the current source and any generated tests.
+   To work on your own copy, extract the ZIP into a separate folder.
+4. Generate and approve **Code review**. With a live provider the review checks the generated
+   application against the approved architecture, requirements and criteria.
 5. Generate **Test automation**, inspect the unittest scripts and traceability, and run the tests.
    Successful execution and human approval are both required. Editing, regenerating or rejecting
    an earlier stage invalidates later stages. Requirements and story edits also invalidate the delivery.
+   If the tests fail, inspect the logs. Regenerate tests to include the previous failure in the
+   agent's context, or revise Development if the application needs a fix.
 6. Choose **Mock** or **Real GitHub**, then create a draft PR. Mock mode persists branches,
    commits and draft PR records with simulated checks under the project's `github/` directory.
    Real mode uses the existing GitHub REST integration and uploads reviewed files into
    `generated/<bundle-id>/`. Identical files for a project reuse their publication in the same
    destination. Both modes create draft PRs. Merging is a separate action outside this app.
 
-Mock generation and GitHub simulation work without API credentials. Mock traceability illustrates
-the flow with the included BRD. It does not establish semantic coverage for arbitrary uploaded documents.
+Mock generation and mock GitHub work without API credentials. Mock generation creates a clearly
+labeled simulation that displays the uploaded BRD's approved requirement records. Its smoke tests
+demonstrate the workflow and traceability. Use OpenAI or Anthropic to generate domain behavior.
+Older sample-based delivery stages are archived when first opened. Regenerate Technical design
+from the existing approved requirements and stories to continue the greenfield workflow.
 For real GitHub set `GITHUB_REPOSITORY` (owner/repo) and `GITHUB_BASE_BRANCH` in `sdlc/config.py`.
 Set `GITHUB_TOKEN` in `.env` with Contents and Pull requests write access to that repository.
 The classroom app shares projects among signed-in users. Enable real publishing only in a trusted

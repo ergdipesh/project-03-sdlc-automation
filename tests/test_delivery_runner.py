@@ -37,7 +37,9 @@ def test_real_container_runs_offline_mock_delivery(tmp_path):
     bench = Workbench(Settings(data_dir=tmp_path, llm_provider="mock"))
     try:
         project = bench.create("Intake demo")["id"]
-        bench.coordinator(project).ingest_file("sample_docs/delivery_intake.md")
+        brd = tmp_path / "library.md"
+        brd.write_text("# Library\n\nFR-1: The application must list available library books.", encoding="utf-8")
+        bench.coordinator(project).ingest_file(brd)
         snapshot = bench.generate(project, GenerateRequest(mode="document", max_stories=1))
         run = snapshot["run"]["run_id"]
         for kind in ("requirements", "stories"):

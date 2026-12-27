@@ -353,6 +353,66 @@ def test_project_api_workflow(client):
     assert client.put(base+'/settings',json={'integration_mode':'mock'}).status_code == 200
 
 
+def test_delivery_python_files_and_zip_follow_current_stages(client):
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from sdlc.workbench_api import service
+
+    workbench = service()
+    project = workbench.create("Python export")["id"]
+    brd = b"# Library\n\nFR-1: The application must list available library books."
+    assert client.post(f"/projects/{project}/documents", files={"file": ("library.md", brd)}).is_success
+    state = generate((workbench, project), 1)
+    approve_all((workbench, project), state)
+    run = state["run"]["run_id"]
+    path = f"/projects/{project}/runs/{run}/delivery"
+    assert client.get(path + "/code.zip").status_code == 404
+    workflow = client.get(path).json()
+
+    def step(stage, action, artifact=None):
+        nonlocal workflow
+        response = client.post(path, json={
+            "revision": workflow["revision"], "stage": stage, "action": action, "artifact": artifact,
+        })
+        assert response.is_success, response.text
+        workflow = response.json()
+
+    folder = workbench.path(project) / "generated_code" / run
+    for stage in ("design", "development", "review"):
+        step(stage, "generate")
+        step(stage, "approve")
+    assert "available library books" in (folder / "app.py").read_text(encoding="utf-8")
+    assert not (folder / "test_app.py").exists()
+    step("tests", "generate")
+    response = client.get(path + "/code.zip")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["content-disposition"] == f'attachment; filename="generated-code-{run}.zip"'
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert set(archive.namelist()) == {"app.py", "test_app.py"}
+        for name in archive.namelist():
+            assert archive.read(name) == (folder / name).read_bytes()
+
+    # Opening an existing delivery restores its readable copies.
+    (folder / "app.py").unlink()
+    assert client.get(path).is_success
+    assert (folder / "app.py").is_file()
+    assert client.get(path + "/code.zip", headers={"Authorization": "Bearer invalid"}).status_code == 401
+    other = workbench.create("Separate project")["id"]
+    assert client.get(f"/projects/{other}/runs/{run}/delivery/code.zip").status_code == 404
+
+    extra = folder / "student_notes.py"
+    extra.write_text("# Not managed by the export", encoding="utf-8")
+    updated = "def main():\n    return 0\n\nif __name__ == '__main__':\n    raise SystemExit(main())\n"
+    step("development", "edit", {"files": {"app.py": updated}})
+    assert (folder / "app.py").read_bytes() == updated.encode()
+    assert not (folder / "test_app.py").exists()
+    assert extra.is_file()
+    with ZipFile(BytesIO(client.get(path + "/code.zip").content)) as archive:
+        assert archive.namelist() == ["app.py"]
+
+
 def test_delivery_approval_workflow_and_github_modes(bench, monkeypatch):
     from sdlc import engineering
     from sdlc.workbench_api import GitHubRequest, StageRequest
@@ -387,7 +447,8 @@ def test_delivery_approval_workflow_and_github_modes(bench, monkeypatch):
     with pytest.raises(ValueError, match="Delivery changed"):
         action("development", "generate", revision=stale)
     action("development", "generate")
-    assert "+    return" in current()["stages"]["development"]["diffs"]["intake.py"]
+    assert "+++ new/app.py" in current()["stages"]["development"]["diffs"]["app.py"]
+    assert current()["stages"]["development"]["origin"] == "mock"
     with pytest.raises(ValueError, match="flat Python"):
         action("development", "edit", {"files": {"../outside.py": "print(1)"}})
     action("development", "approve")
@@ -409,7 +470,7 @@ def test_delivery_approval_workflow_and_github_modes(bench, monkeypatch):
         action("tests", "approve")
     monkeypatch.setattr(engineering, "run_tests", lambda files: {
         "passed": True, "status": "passed", "exit_code": 0, "output": "\n".join(
-            f"{method} (test_intake.IntakeTests.{method}) ... ok"
+            f"{method} (test_app.SimulationTests.{method}) ... ok"
             for method in {row["test"] for row in scripts["traceability"]})})
     action("tests", "execute")
     with pytest.raises(ValueError, match="tests stage"):
@@ -446,9 +507,11 @@ def test_delivery_approval_workflow_and_github_modes(bench, monkeypatch):
     publications = publish("real")["publications"]
     assert publications[-1]["url"] == pull["html_url"]
     assert calls[-1][2]["draft"] is True
+    assert "simulated" in calls[-1][2]["body"]
     assert len(calls[4][2]["tree"]) == 2
     assert publish("real")["publications"] == publications and len(calls) == 9
-    action("design", "edit", {"architecture": "Updated design"})
+    action("design", "edit", {"architecture": "Updated design",
+                               "file_plan": [{"path": "app.py", "purpose": "CLI entry point"}]})
     assert list(current()["stages"]) == ["design"]
     first_id = state["run"]["requirements"][0]["id"]
     value.decide(project, run, "requirements", first_id, "rejected", state["revision"], "Teacher", "Recheck")
@@ -466,21 +529,68 @@ def test_live_developer_agent_receives_context_and_returns_source(bench, monkeyp
     coordinator = value.coordinator(project)
     monkeypatch.setattr(coordinator.s, "llm_provider", "anthropic")
     prompts = []
+    test_requests = 0
+
+    file_plan = [{"path": "app.py", "purpose": "Run the application"},
+                 {"path": "accounts.py", "purpose": "Apply the approved account rules"}]
 
     def complete(system, prompt, max_tokens):
+        nonlocal test_requests
         prompts.append(prompt)
         if prompt.startswith("TASK: design"):
-            return json.dumps({"architecture": "Add intake rules"})
-        return json.dumps({"files": {"intake.py": "def validate(payload):\n    return ['changed']\n"}})
+            return json.dumps({"architecture": "Implement account rules", "file_plan": file_plan})
+        if prompt.startswith("TASK: review"):
+            return json.dumps({"findings": []})
+        if prompt.startswith("TASK: tests"):
+            test_requests += 1
+            criteria = state["run"]["stories"][0]["criterion_ids"]
+            if test_requests == 1:
+                criteria = ["UNKNOWN"]
+            names = {"positive": "test_allowed", "negative": "test_not_denied", "edge": "test_result_type"}
+            source = "import unittest\nfrom accounts import account_action\nclass AccountTests(unittest.TestCase):\n"
+            source += "    def test_allowed(self): self.assertEqual(account_action(), 'allowed')\n"
+            source += "    def test_not_denied(self): self.assertNotEqual(account_action(), 'denied')\n"
+            source += "    def test_result_type(self): self.assertIsInstance(account_action(), str)\n"
+            return json.dumps({"files": [{"path": "test_app.py", "source": source}],
+                               "trace": [{"criterion_id": criterion, "scenario": scenario, "test": name}
+                                         for criterion in criteria for scenario, name in names.items()]})
+        return json.dumps({"files": [
+            {"path": "app.py", "source": "from accounts import account_action\ndef main():\n    return account_action()\n"
+             "if __name__ == '__main__':\n    raise SystemExit(main())\n"},
+            {"path": "accounts.py", "source": "def account_action():\n    return 'allowed'\n"},
+        ]})
 
     monkeypatch.setattr(coordinator.llm, "complete", complete)
     for stage, action in [("design", "generate"), ("design", "approve"), ("development", "generate")]:
         revision = engineering.get(value, project, run)["revision"]
         result = engineering.operate(value, project, run, StageRequest(
             stage=stage, action=action, revision=revision), "Teacher")
-    assert "acceptance_criteria" in prompts[-1] and "Add intake rules" in prompts[-1]
-    assert "intake.py" in prompts[-1] and "Expected an object" in prompts[-1]
-    assert "return ['changed']" in result["stages"]["development"]["artifact"]["files"]["intake.py"]
+    context = json.loads(prompts[-1].split("INPUT_JSON:\n", 1)[1])
+    assert "acceptance_criteria" in context["stories"][0] and context["requirements"]
+    assert context["upstream_artifacts"]["design"]["file_plan"] == file_plan
+    assert "repository" not in context
+    files = result["stages"]["development"]["artifact"]["files"]
+    assert set(files) == {"app.py", "accounts.py"}
+    assert "return 'allowed'" in files["accounts.py"]
+    with pytest.raises(ValueError, match="approved architecture file plan"):
+        engineering.operate(value, project, run, StageRequest(
+            stage="development", action="edit", revision=result["revision"],
+            artifact={"files": {"app.py": files["app.py"]}}), "Teacher")
+    for stage, action in [("development", "approve"), ("review", "generate"),
+                          ("review", "approve"), ("tests", "generate")]:
+        result = engineering.operate(value, project, run, StageRequest(
+            stage=stage, action=action, revision=result["revision"]), "Teacher")
+    test_artifact = result["stages"]["tests"]["artifact"]
+    assert "from accounts import account_action" in test_artifact["files"]["test_app.py"]
+    assert {row["scenario"] for row in test_artifact["trace"]} == {"positive", "negative", "edge"}
+    assert test_requests == 2 and "Unknown IDs: ['UNKNOWN']" in prompts[-1]
+    monkeypatch.setattr(engineering, "run_tests", lambda files: {
+        "passed": False, "status": "failed", "output": "AssertionError: wrong command output"})
+    for action in ("execute", "generate"):
+        result = engineering.operate(value, project, run, StageRequest(
+            stage="tests", action=action, revision=result["revision"]), "Teacher")
+    context = json.loads(prompts[-1].split("INPUT_JSON:\n", 1)[1])
+    assert context["previous_test_failure"]["output"] == "AssertionError: wrong command output"
 
 
 def test_incident_api_records_authenticated_timeline(client):

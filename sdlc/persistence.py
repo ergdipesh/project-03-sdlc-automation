@@ -15,13 +15,14 @@ def identifier(value):
     return value
 
 
-def _write_json(path, data):
+def _write_file(path, emit, *, newline=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as stream:
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8",
+                                     newline=newline, delete=False) as stream:
         temporary = Path(stream.name)
         try:
-            json.dump(data, stream, ensure_ascii=False, indent=2)
+            emit(stream)
             stream.flush()
             os.fsync(stream.fileno())
         except BaseException:
@@ -38,7 +39,12 @@ def _write_json(path, data):
 def write_json(path, data):
     # Windows readers must close the destination before an atomic replacement.
     with _lock:
-        _write_json(path, data)
+        _write_file(path, lambda stream: json.dump(data, stream, ensure_ascii=False, indent=2))
+
+
+def write_text(path, text):
+    with _lock:
+        _write_file(path, lambda stream: stream.write(text), newline="")
 
 
 def read_json(path):

@@ -51,7 +51,8 @@ def draft_pull_request(bundle):
             request("POST", "/git/refs", json={"ref": "refs/heads/" + branch, "sha": commit})
         pull = request("POST", "/pulls", json={
             "title": "Review generated SDLC changes", "head": branch, "base": base, "draft": True,
-            "body": "Stage approvals and isolated test checks passed in the workbench. Review files before merging.",
+            "body": "Stage approvals and isolated test checks passed in the workbench. Review files before merging."
+                    + ("\n\nThis bundle contains simulated classroom artifacts." if bundle.get("simulated") else ""),
         })
     return {"url": pull["html_url"], "number": pull["number"], "repository": repo,
             "status": pull.get("state", "open"), "draft": pull.get("draft", True), "branch": branch}
@@ -70,6 +71,7 @@ def mock_pull_request(project_path, bundle):
             "number": len(repository["pulls"]) + 1, "branch": branch, "commit": commit,
             "repository": "local classroom", "status": "open", "draft": True, "checks": "passed",
             "merged": False,
+            "simulated": bundle.get("simulated", False),
         }
         write_json(path, repository)
     return repository["pulls"][key]

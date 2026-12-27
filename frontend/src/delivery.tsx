@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { authorizedFetch } from "./auth";
+import { download } from "./knowledge";
 
 type Api = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 const deliveryStages = [
@@ -9,11 +11,12 @@ const deliveryStages = [
 ] as const;
 type Stage = typeof deliveryStages[number][0];
 type Entry = {
-  artifact: Record<string, unknown> & { files?: Record<string, string> };
+  artifact: Record<string, unknown> & { files?: Record<string, string>;
+    file_plan?: { path: string; purpose: string }[] };
   mode: string;
+  origin?: string;
   status: string;
   diffs?: Record<string, string>;
-  repository?: Record<string, string>;
   traceability?: { criterion_id: string; requirement_ids: string[]; scenario: string; test: string }[];
   result?: { status: string; output: string; passed: boolean; unreported_tests?: string[];
     outcomes?: Record<string, string> };
@@ -22,6 +25,7 @@ type Workflow = {
   revision: number;
   blockers: string[];
   stages: Partial<Record<Stage, Entry>>;
+  export_warning?: string;
   publications: { number: number; mode: string; status: string; draft: boolean; branch: string; url?: string }[];
 };
 type Incident = {
@@ -59,12 +63,14 @@ function usePanel<T>(api: Api, path: string) {
   return { data, busy, error, submit };
 }
 
-export function Delivery({ api, path }: { api: Api; path: string }) {
+export function Delivery({ api, path, runId }: { api: Api; path: string; runId: string }) {
   const { data, busy, error, submit } = usePanel<Workflow>(api, path);
   const [mode, setMode] = useState("mock");
   const [editing, setEditing] = useState<Stage | null>(null);
   const [draft, setDraft] = useState("");
   const [editError, setEditError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const blocked = !data || data.blockers.length > 0;
   const readyToPublish = !blocked && deliveryStages.every(([stage]) => data.stages[stage]?.status === "approved");
   async function update(stage: Stage, action: string, artifact?: unknown) {
@@ -73,18 +79,41 @@ export function Delivery({ api, path }: { api: Api; path: string }) {
     }
   }
 
+  async function downloadCode() {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      const response = await authorizedFetch(path + "/code.zip");
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw Error(typeof body.detail === "string" ? body.detail : `Download failed (${response.status})`);
+      }
+      download(`generated-code-${runId}.zip`, await response.blob());
+    } catch (err) {
+      setDownloadError(String(err));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return <section aria-busy={busy}>
-    <h2>Delivery</h2>
-    <p>Approve requirements and stories in Approvals, then work through each stage below.</p>
+    <h2>Greenfield delivery</h2>
+    <p>Approve the BRD/PRD requirements and stories, then design and build a new Python application.</p>
     {data?.blockers.map((blocker) => <p key={blocker}>{blocker}</p>)}
     {error && <p role="alert" className="error">{error}</p>}
+    {data?.export_warning && <p role="status">{data.export_warning}</p>}
+    {data?.stages.development && <button type="button" disabled={busy || downloading || blocked}
+      onClick={() => void downloadCode()}>
+      {downloading ? "Downloading…" : "Download generated code (ZIP)"}
+    </button>}
+    {downloadError && <p role="alert" className="error">{downloadError}</p>}
     {deliveryStages.map(([stage, label], index) => {
       const entry = data?.stages[stage];
       const enabled = !blocked && !busy && deliveryStages.slice(0, index)
         .every(([prior]) => data?.stages[prior]?.status === "approved");
       return <article key={stage}>
         <h3>{label}</h3>
-        <p>{entry ? entry.status + " · " + entry.mode : "Waiting for generation"}</p>
+        <p>{entry ? entry.status + " · " + (entry.origin === "mock" ? "Simulated" : entry.mode) : "Waiting for generation"}</p>
         <div className="actions">
           <button disabled={!enabled} onClick={() => void update(stage, "generate")}>
             {entry ? "Regenerate" : "Generate"}</button>
@@ -119,11 +148,11 @@ export function Delivery({ api, path }: { api: Api; path: string }) {
         {typeof entry?.artifact.architecture === "string" && <p>{entry.artifact.architecture}</p>}
         {Array.isArray(entry?.artifact.findings) && <ul>{entry.artifact.findings.map((finding, index) =>
           <li key={index}>{String(finding)}</li>)}</ul>}
-        {Object.entries(entry?.repository ?? {}).map(([name, text]) =>
-          <details key={name}><summary>Sample / {name}</summary><pre>{text}</pre></details>)}
+        {entry?.artifact.file_plan && <ul>{entry.artifact.file_plan.map((file) =>
+          <li key={file.path}><code>{file.path}</code> · {file.purpose}</li>)}</ul>}
         {Object.entries(entry?.artifact.files ?? {}).map(([name, code]) =>
           <details key={name}><summary>{name}</summary><pre>{code}</pre>
-            {entry?.diffs?.[name] && <><h4>Diff</h4><pre>{entry.diffs[name]}</pre></>}</details>)}
+            {entry?.diffs?.[name] && <><h4>New file diff</h4><pre>{entry.diffs[name]}</pre></>}</details>)}
         {entry?.traceability?.length && <details><summary>Requirement-to-test traceability</summary>
           <ul>{entry.traceability.map((row, index) => <li key={index}>
             {row.requirement_ids.join(", ")} · {row.criterion_id} · {row.scenario} · {row.test}

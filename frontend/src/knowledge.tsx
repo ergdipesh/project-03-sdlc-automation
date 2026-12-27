@@ -227,7 +227,7 @@ export function Search({ api, base, names }: DocumentTool) {
   </>;
 }
 
-function download(filename: string, blob: Blob) {
+export function download(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

@@ -5,7 +5,7 @@ from threading import RLock
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, UploadFile, Form, HTTPException
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import Field
 
 from .agents.base import LLMResponseError
@@ -291,6 +291,15 @@ class GitHubRequest(ValidatedModel):
 @router.get("/{project}/runs/{run}/delivery")
 def get_delivery(project: str, run: str):
     return invoke(lambda: engineering.get(service(), project, run))
+
+
+@router.get("/{project}/runs/{run}/delivery/code.zip", response_class=Response)
+def download_delivery_code(project: str, run: str):
+    content = invoke(lambda: engineering.code_zip(service(), project, run))
+    return Response(content, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="generated-code-{run}.zip"',
+        "Cache-Control": "no-store",
+    })
 
 
 @router.post("/{project}/runs/{run}/delivery")

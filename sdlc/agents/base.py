@@ -1,5 +1,6 @@
 import json
 import time
+from collections.abc import Callable
 from ..telemetry import record
 
 from pydantic import BaseModel
@@ -25,7 +26,8 @@ class BaseAgent:
         self.tokens = TokenCounter(self.settings.token_backend, self.settings.tokenizer_encoding)
 
     def _ask(self, task: str, instructions: str, context: str, payload: dict,
-             schema: type[BaseModel], recall_query: str = "", *, structured: bool = False) -> BaseModel:
+             schema: type[BaseModel], recall_query: str = "", *, structured: bool = False,
+             validate: Callable[[BaseModel], None] | None = None) -> BaseModel:
         conventions = self.long.recall(recall_query or instructions, k=3)
         prompt = (
             f"TASK: {task}\n{instructions}\n\n"
@@ -48,6 +50,8 @@ class BaseAgent:
                 continue
             try:
                 data = schema.model_validate(extract_json(raw))
+                if validate is not None:
+                    validate(data)
                 self.short.add(self.name, f"{task} -> ok")
                 return data
             except ValueError as err:
