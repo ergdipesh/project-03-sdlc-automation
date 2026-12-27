@@ -98,6 +98,16 @@ class RequirementStoriesResponse(ValidatedModel):
 class CasesResponse(ValidatedModel):
     test_cases: list[CaseFields]
 
+    @model_validator(mode="before")
+    @classmethod
+    def discard_unmapped_proposals(cls, data):
+        if not isinstance(data, dict) or not isinstance(data.get("test_cases"), list):
+            return data
+        return {**data, "test_cases": [
+            case for case in data["test_cases"]
+            if not (isinstance(case, dict) and case.get("covers") == [])
+        ]}
+
 
 class RefinementResponse(ValidatedModel):
     # Omitted stories are preserved by the agent; criteria are immutable during refinement.

@@ -101,7 +101,10 @@ class Coordinator:
             raise ValueError("The model produced no grounded user stories from the extracted requirements.")
         for story in stories:
             context, _ = requirement_context([requirements_by_id[rid] for rid in story.requirement_ids])
-            test_cases.extend(test_agent.run([story], context, start_index=len(test_cases) + 1))
+            generated = test_agent.run([story], context, start_index=len(test_cases) + 1)
+            if not generated:
+                notes.append(f"No mapped test cases were generated for {story.id}. Review its coverage gaps.")
+            test_cases.extend(generated)
         self._refine(refinement_agent, story_groups, stories, test_cases, notes, max_refine_rounds)
         coverage = compute_coverage(stories, test_cases)
         requirement_coverage = compute_requirement_coverage(report.requirements, stories, test_cases)

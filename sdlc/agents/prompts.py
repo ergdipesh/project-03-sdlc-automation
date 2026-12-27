@@ -55,7 +55,8 @@ TEST_CASE_INSTR = (
     '{"test_cases":[{"story_id":"US-001","title":"...","type":"Positive|Negative|Boundary|Security",'
     '"preconditions":"...","steps":["..."],"expected":"...","covers":[0],"sources":["S1"]}]}. '
     "Every acceptance criterion must be covered by >=1 test; add at least one negative/boundary test per story. "
-    "Use 0-based criterion indexes. Steps and expected outcomes must describe the specific criterion."
+    "Every test must have a nonempty covers array with valid 0-based criterion indexes for its own story. "
+    "Omit a test if it cannot be mapped to a criterion. Steps and expected outcomes must describe the specific criterion."
 )
 
 REFINEMENT_INSTR = (

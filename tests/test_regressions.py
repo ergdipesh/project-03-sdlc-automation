@@ -206,6 +206,34 @@ def test_case_response_schemas(coord, updates):
     assert agent.llm.calls == 2
 
 
+def test_case_agent_discards_only_unmapped_proposals(coord):
+    agent = TestCaseAgent(ScriptedLLM({"test_cases": [
+        case_data(title="Unmapped case", covers=[]),
+        case_data(title="Mapped case", covers=[1]),
+    ]}), ShortTermMemory(), coord.long)
+    cases = agent.run([story()], "context")
+    assert [(case.id, case.title, case.covers) for case in cases] == [("TC-001", "Mapped case", [1])]
+    assert agent.llm.calls == 1
+    with pytest.raises(ValueError):
+        TestCase.model_validate(case_data(id="TC-002", covers=[]))
+
+
+def test_workflow_keeps_coverage_gaps_when_no_proposals_are_mapped(coord):
+    class UnmappedLLM(MockLLM):
+        def complete(self, system, prompt, **kwargs):
+            if prompt.startswith("TASK: test_cases"):
+                return json.dumps({"test_cases": [case_data(covers=[])]})
+            return super().complete(system, prompt, **kwargs)
+
+    coord.llm = UnmappedLLM()
+    run = coord.run("login", max_stories=1, max_refine_rounds=0)
+    assert run.stories and not run.test_cases
+    assert run.coverage["percent"] == 0
+    assert run.coverage["uncovered"]
+    assert any("No mapped test cases" in note for note in run.notes)
+    assert coord.load_run(run.run_id) == run
+
+
 def test_schema_retry_can_recover(coord):
     class RetryLLM(MockLLM):
         calls = 0
