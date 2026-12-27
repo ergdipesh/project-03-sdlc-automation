@@ -112,6 +112,69 @@ async function api<T>(
   }
   return response.json();
 }
+function HeaderActions({ theme, toggleTheme, username, logout }: {
+  theme: "dark" | "light";
+  toggleTheme: () => void;
+  username: string;
+  logout: () => void;
+}) {
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profile = useRef<HTMLDivElement>(null);
+  const profileButton = useRef<HTMLButtonElement>(null);
+  const themeLabel = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    function closeOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !profile.current?.contains(event.target)) {
+        setProfileOpen(false);
+      }
+    }
+    function closeWithEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setProfileOpen(false);
+      profileButton.current?.focus();
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeWithEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeWithEscape);
+    };
+  }, [profileOpen]);
+
+  return (
+    <div className="account-actions">
+      <button type="button" className="header-icon theme-toggle" aria-label={themeLabel}
+        data-tooltip={themeLabel} onClick={toggleTheme}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {theme === "dark"
+            ? <path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19" />
+            : <path d="M20.8 14.1A9 9 0 0 1 9.9 3.2 9 9 0 1 0 20.8 14.1Z" />}
+        </svg>
+      </button>
+      <div className="profile-control" ref={profile}>
+        <button type="button" className="header-icon profile-toggle" aria-label="Account"
+          aria-expanded={profileOpen} aria-controls="workbench-account" ref={profileButton}
+          onClick={() => setProfileOpen((open) => !open)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1" />
+          </svg>
+        </button>
+        <div className="profile-dropdown" id="workbench-account" hidden={!profileOpen}>
+          <div className="profile-username">{username}</div>
+          <button type="button" className="sign-out" onClick={logout}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-5-5 5 5-5 5" />
+            </svg>
+            Sign out
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function App({ username, logout }: { username: string; logout: () => void }) {
   const [theme, setTheme] = useState<"dark" | "light">(
     () => (localStorage.getItem("sdlc-theme") === "light" ? "light" : "dark"),
@@ -378,26 +441,8 @@ function App({ username, logout }: { username: string; logout: () => void }) {
               ))}
             </select>
           </label>
-          <div className="account-actions">
-            <button
-              className="theme-toggle"
-              type="button"
-              aria-label="Toggle color theme"
-              aria-pressed={theme === "light"}
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? "Light theme" : "Dark theme"}
-            </button>
-            <span className="account-name" title={username}>{username}</span>
-            <button type="button" className="sign-out" onClick={logout}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-                strokeLinejoin="round" aria-hidden="true">
-                <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-5-5 5 5-5 5" />
-              </svg>
-              Sign out
-            </button>
-          </div>
+          <HeaderActions theme={theme} username={username} logout={logout}
+            toggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")} />
         </header>
         {error && (
           <div role="alert" className="error">

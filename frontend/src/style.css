@@ -289,18 +289,84 @@ header {
   flex-wrap: wrap;
 }
 
-.account-actions,
-.sign-out {
+.account-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
+  margin-left: auto;
 }
 
-.account-actions {
-  max-width: 100%;
-  margin-left: auto;
-  font-size: 13px;
-  font-weight: 600;
+.header-icon {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.account-actions svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-toggle::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  z-index: 6;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.theme-toggle:is(:hover, :focus-visible)::after {
+  opacity: 1;
+}
+
+.profile-control {
+  position: relative;
+}
+
+.profile-toggle {
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.profile-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.profile-dropdown {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  z-index: 5;
+  width: min(208px, calc(100vw - 32px));
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .knowledge-grid {
@@ -341,19 +407,26 @@ header {
   text-align: left;
 }
 
-.account-name {
-  max-width: 15ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border-left: 1px solid var(--border-strong);
-  margin-left: 6px;
-  padding-left: 14px;
+.profile-username {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
 
 .sign-out {
-  flex: none;
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: start;
 }
 
 .sign-out:hover:not(:disabled) {
@@ -508,15 +581,6 @@ header select {
   border-color: var(--accent-strong);
   background: var(--accent-strong);
   color: #fff;
-}
-
-.theme-toggle {
-  flex: 0 0 auto;
-  min-width: 112px;
-  border-color: var(--border);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 pre {
@@ -775,7 +839,8 @@ ol {
 
 @media (prefers-reduced-motion: reduce) {
   .shell,
-  .sidebar-resize::after {
+  .sidebar-resize::after,
+  .theme-toggle::after {
     transition: none;
   }
 }
@@ -789,21 +854,14 @@ ol {
     align-items: flex-start;
   }
 
-  .account-actions {
-    width: 100%;
+  header > :first-child {
+    flex: 1;
+    min-width: 0;
   }
 
-  .account-name {
-    margin-left: auto;
-    padding-left: 0;
-    border: 0;
-  }
-
-  .theme-toggle,
-  .sign-out {
-    min-width: auto;
-    padding: 7px 9px;
-    font-size: 11px;
+  header > label {
+    order: 1;
+    flex-basis: 100%;
   }
 
   section,
